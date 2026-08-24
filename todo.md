@@ -46,7 +46,7 @@
 - [x] Reconnect or create the correct Vercel project for `vincenzo-afk/Developer-OS`; the currently connected `portfolio` project deploys the separate `vincenzo-afk/PORTFOLIO` repository.
 - [x] Verify the Vercel account target and use the available authenticated configuration path to attach `vincenzo-afk/Developer-OS` without modifying the unrelated `PORTFOLIO` project.
 - [x] Audit Developer OS GitHub commit authorship and set all future project commits to Bharani Kumar S’s configured Git identity; identify whether any requested contributor-only-history rewrite would be destructive.
-- [x] Rewrite the existing GitHub history to remove the `unwanted-contributor` contributor only after explicit approval to force-push a replacement branch, acknowledging that existing commit URLs and collaborator clones will be invalidated.
+- [x] Rewrite the existing GitHub history to remove the unwanted contributor only after explicit approval to force-push a replacement branch, acknowledging that existing commit URLs and collaborator clones will be invalidated.
 - [x] Create a recoverable local backup reference before rewriting every Developer OS commit under Bharani’s Git identity.
 - [x] Verify GitHub contributor attribution and repository integrity after the approved replacement history is force-pushed.
 - [x] Complete the selected authentic Windows 11 desktop enhancements with responsive behavior and regression coverage.
