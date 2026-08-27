@@ -1,0 +1,14 @@
+{
+  "duration": 16,
+  "assertions": [
+    { "kind": "appearsBy", "selector": "#intro-title", "bySec": 1.5 },
+    { "kind": "before", "a": "#intro-title", "b": "#intro-taskbar" },
+    { "kind": "appearsBy", "selector": "#explorer-window", "bySec": 5.6 },
+    { "kind": "appearsBy", "selector": "#assistant-window", "bySec": 9.7 },
+    { "kind": "appearsBy", "selector": "#repo-card", "bySec": 14.2 },
+    { "kind": "staysInFrame", "selector": "#explorer-window" },
+    { "kind": "staysInFrame", "selector": "#project-window" },
+    { "kind": "staysInFrame", "selector": ".repo-card" },
+    { "kind": "keepsMoving", "withinSelector": "#root", "maxStaticSec": 2.5 }
+  ]
+}

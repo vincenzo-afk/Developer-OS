@@ -1,0 +1,13 @@
+{
+  "name": "developer-os-showcase",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Editable HyperFrames showcase video for the Developer OS repository.",
+  "scripts": {
+    "check": "npx hyperframes check",
+    "render": "npx hyperframes render --quality high --output renders/developer-os-showcase.mp4"
+  },
+  "devDependencies": {
+    "hyperframes": "0.8.16"
+  }
+}

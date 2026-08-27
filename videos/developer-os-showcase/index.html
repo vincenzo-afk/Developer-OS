@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Developer OS — Repository Showcase</title>
+    <script src="./vendor/gsap.min.js"></script>
+    <style>
+      :root {
+        --canvas: #07111f;
+        --canvas-2: #0e1d31;
+        --ink: #f7fbff;
+        --muted: #9bb1c9;
+        --blue: #4da3ff;
+        --blue-soft: #a7d5ff;
+        --cyan: #6ce6df;
+        --glass: rgba(22, 43, 69, 0.72);
+        --glass-strong: rgba(28, 54, 86, 0.94);
+        --line: rgba(167, 213, 255, 0.18);
+        --shadow: 0 28px 80px rgba(0, 0, 0, 0.36);
+        --font: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+
+      * { box-sizing: border-box; }
+      html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; }
+      body { background: var(--canvas); color: var(--ink); font-family: var(--font); }
+      #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: var(--canvas); }
+      .clip { position: absolute; inset: 0; overflow: hidden; }
+      .ground { position: absolute; inset: 0; background: radial-gradient(circle at 74% 20%, rgba(77, 163, 255, 0.22), transparent 34%), radial-gradient(circle at 18% 80%, rgba(108, 230, 223, 0.12), transparent 30%), linear-gradient(135deg, var(--canvas), var(--canvas-2)); }
+      .ground::after { content: ""; position: absolute; inset: 0; opacity: 0.22; background-image: linear-gradient(rgba(167, 213, 255, 0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(167, 213, 255, 0.08) 1px, transparent 1px); background-size: 64px 64px; mask-image: linear-gradient(to bottom, black, transparent 76%); }
+      .eyebrow { color: var(--blue-soft); font-size: 25px; letter-spacing: 0.16em; text-transform: uppercase; font-weight: 700; }
+      .title { margin: 0; font-size: 126px; line-height: 0.98; letter-spacing: -0.065em; font-weight: 760; }
+      .subtitle { margin: 28px 0 0; color: var(--muted); font-size: 38px; line-height: 1.2; letter-spacing: -0.02em; }
+      .mono { font-family: ui-monospace, monospace; }
+      .signal { width: 134px; height: 134px; display: grid; place-items: center; border: 1px solid rgba(167, 213, 255, 0.34); border-radius: 34px; background: linear-gradient(135deg, rgba(77, 163, 255, 0.32), rgba(108, 230, 223, 0.08)); box-shadow: 0 0 80px rgba(77, 163, 255, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.18); }
+      .signal-mark { width: 68px; height: 68px; border: 6px solid var(--blue-soft); border-radius: 20px; transform: rotate(45deg); position: relative; }
+      .signal-mark::after { content: ""; position: absolute; width: 20px; height: 20px; border-radius: 50%; background: var(--cyan); left: 18px; top: 18px; box-shadow: 0 0 24px var(--cyan); }
+      .intro-content { position: relative; z-index: 2; width: 1240px; margin: 0 auto; padding-top: 256px; }
+      .intro-line { width: 620px; height: 1px; margin-top: 48px; background: linear-gradient(90deg, var(--blue), transparent); transform-origin: left center; }
+      .taskbar { position: absolute; z-index: 4; left: 72px; right: 72px; bottom: 62px; height: 84px; display: flex; align-items: center; justify-content: space-between; padding: 0 28px; border: 1px solid rgba(167, 213, 255, 0.2); border-radius: 24px; background: rgba(9, 22, 39, 0.78); box-shadow: var(--shadow); backdrop-filter: blur(18px); }
+      .task-left, .task-right { display: flex; align-items: center; gap: 18px; }
+      .task-icon { width: 38px; height: 38px; border-radius: 10px; border: 1px solid rgba(167, 213, 255, 0.22); background: rgba(77, 163, 255, 0.2); }
+      .task-icon.active { background: linear-gradient(135deg, var(--blue), var(--cyan)); box-shadow: 0 0 24px rgba(77, 163, 255, 0.42); }
+      .task-time { color: var(--blue-soft); font-size: 22px; }
+
+      .workspace-layout { position: relative; z-index: 2; width: 1450px; margin: 0 auto; padding-top: 116px; }
+      .workspace-header { display: flex; align-items: end; justify-content: space-between; margin-bottom: 36px; }
+      .workspace-heading { margin: 10px 0 0; font-size: 70px; letter-spacing: -0.055em; }
+      .workspace-badge { padding: 14px 20px; border: 1px solid rgba(108, 230, 223, 0.35); border-radius: 999px; color: var(--cyan); background: rgba(108, 230, 223, 0.08); font-size: 22px; }
+      .window-row { display: grid; grid-template-columns: 1.08fr 0.92fr; gap: 28px; }
+      .window { border: 1px solid var(--line); border-radius: 28px; background: var(--glass); box-shadow: var(--shadow); backdrop-filter: blur(18px); overflow: hidden; }
+      .window-top { height: 62px; display: flex; align-items: center; justify-content: space-between; padding: 0 24px; border-bottom: 1px solid rgba(167, 213, 255, 0.12); background: rgba(255, 255, 255, 0.035); }
+      .window-title { display: flex; align-items: center; gap: 14px; color: var(--blue-soft); font-size: 22px; font-weight: 650; }
+      .window-dot { width: 13px; height: 13px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 16px rgba(108, 230, 223, 0.6); }
+      .window-actions { display: flex; gap: 8px; }
+      .window-actions i { display: block; width: 10px; height: 10px; border-radius: 50%; background: rgba(167, 213, 255, 0.28); }
+      .explorer-body { padding: 28px; }
+      .explorer-row { display: grid; grid-template-columns: 1fr 160px 150px; gap: 16px; padding: 18px 0; border-bottom: 1px solid rgba(167, 213, 255, 0.1); color: var(--muted); font-size: 21px; }
+      .explorer-row:first-child { color: var(--ink); font-weight: 650; }
+      .explorer-name { display: flex; gap: 14px; align-items: center; }
+      .folder { width: 27px; height: 21px; border-radius: 5px; background: var(--blue); box-shadow: 0 0 18px rgba(77, 163, 255, 0.35); }
+      .project-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; padding: 24px; }
+      .project-card { min-height: 148px; padding: 20px; border: 1px solid rgba(167, 213, 255, 0.13); border-radius: 18px; background: rgba(255,255,255,0.05); }
+      .project-card strong { display: block; font-size: 24px; }
+      .project-card span { display: block; margin-top: 14px; color: var(--muted); font-size: 18px; line-height: 1.35; }
+      .project-card .card-line { width: 70%; height: 6px; margin-top: 18px; border-radius: 99px; background: linear-gradient(90deg, var(--blue), var(--cyan)); }
+      .workspace-footer { margin-top: 36px; display: flex; gap: 18px; color: var(--muted); font-size: 24px; }
+      .workspace-footer b { color: var(--ink); }
+
+      .evidence-layout { position: relative; z-index: 2; width: 1400px; margin: 0 auto; padding-top: 112px; }
+      .evidence-header { margin-bottom: 38px; }
+      .evidence-heading { margin: 10px 0 0; font-size: 68px; letter-spacing: -0.055em; }
+      .evidence-grid { display: grid; grid-template-columns: 0.82fr 1.18fr; gap: 28px; }
+      .evidence-panel { min-height: 600px; padding: 30px; border: 1px solid var(--line); border-radius: 28px; background: var(--glass); box-shadow: var(--shadow); }
+      .panel-label { color: var(--blue-soft); font-size: 20px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 700; }
+      .node-stack { display: grid; gap: 18px; margin-top: 30px; }
+      .evidence-node { display: flex; align-items: center; gap: 18px; padding: 19px 20px; border: 1px solid rgba(167, 213, 255, 0.15); border-radius: 18px; background: rgba(255,255,255,0.05); }
+      .node-mark { width: 18px; height: 18px; border-radius: 50%; background: var(--blue); box-shadow: 0 0 18px rgba(77, 163, 255, 0.7); }
+      .node-mark.teal { background: var(--cyan); box-shadow: 0 0 18px rgba(108, 230, 223, 0.7); }
+      .node-mark.muted { background: #7589a4; box-shadow: none; }
+      .node-copy strong { display: block; font-size: 23px; }
+      .node-copy span { display: block; margin-top: 5px; color: var(--muted); font-size: 18px; }
+      .assistant-panel { position: relative; min-height: 600px; padding: 0; overflow: hidden; }
+      .assistant-top { height: 72px; display: flex; align-items: center; justify-content: space-between; padding: 0 26px; border-bottom: 1px solid rgba(167, 213, 255, 0.13); background: rgba(255,255,255,0.04); }
+      .assistant-title { display: flex; align-items: center; gap: 14px; color: var(--blue-soft); font-size: 23px; font-weight: 700; }
+      .assistant-orb { width: 18px; height: 18px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 22px var(--cyan); }
+      .citation { color: var(--cyan); font-size: 20px; }
+      .chat { display: grid; gap: 22px; padding: 30px; }
+      .bubble { max-width: 78%; padding: 20px 22px; border-radius: 20px; font-size: 23px; line-height: 1.35; }
+      .bubble.user { justify-self: end; color: var(--ink); background: rgba(77, 163, 255, 0.24); border: 1px solid rgba(77, 163, 255, 0.36); }
+      .bubble.assistant { justify-self: start; color: var(--ink); background: rgba(255,255,255,0.06); border: 1px solid rgba(167, 213, 255, 0.14); }
+      .response-line { display: block; opacity: 0; }
+      .fallback { margin: 0 30px 28px; padding: 18px 20px; border-left: 3px solid #7589a4; color: var(--muted); background: rgba(117, 137, 164, 0.08); font-size: 19px; }
+
+      .stack-layout { position: relative; z-index: 2; width: 1400px; margin: 0 auto; padding-top: 136px; }
+      .stack-heading { margin: 10px 0 0; font-size: 76px; letter-spacing: -0.06em; }
+      .stack-subtitle { margin-top: 22px; color: var(--muted); font-size: 30px; }
+      .stack-cloud { display: flex; flex-wrap: wrap; gap: 18px; max-width: 940px; margin-top: 56px; }
+      .chip { padding: 16px 22px; border: 1px solid rgba(167, 213, 255, 0.22); border-radius: 999px; color: var(--blue-soft); background: rgba(255,255,255,0.06); box-shadow: 0 12px 30px rgba(0,0,0,0.16); font-size: 24px; }
+      .chip.highlight { color: #061525; border-color: transparent; background: linear-gradient(135deg, var(--blue), var(--cyan)); }
+      .repo-card { position: absolute; right: 0; top: 280px; width: 450px; padding: 28px; border: 1px solid rgba(108, 230, 223, 0.35); border-radius: 28px; background: rgba(16, 42, 61, 0.82); box-shadow: 0 26px 70px rgba(0,0,0,0.3); }
+      .repo-card .repo-label { color: var(--cyan); font-size: 20px; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 700; }
+      .repo-card h3 { margin: 18px 0 12px; font-size: 40px; letter-spacing: -0.04em; }
+      .repo-card p { margin: 0; color: var(--muted); font-size: 21px; line-height: 1.4; }
+      .repo-link { display: block; margin-top: 28px; color: var(--blue-soft); font-size: 21px; }
+      .end-line { width: 760px; height: 1px; margin-top: 52px; background: linear-gradient(90deg, var(--cyan), transparent); transform-origin: left; }
+      .end-note { margin-top: 26px; color: var(--muted); font-size: 22px; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="developer-os-showcase" data-start="0" data-width="1920" data-height="1080" data-duration="16">
+      <section id="scene-intro" class="clip" data-start="0" data-duration="4" data-track-index="1">
+        <div class="ground"></div>
+        <div class="intro-content">
+          <div id="intro-signal" class="signal"><div class="signal-mark"></div></div>
+          <div id="intro-eyebrow" class="eyebrow" style="margin-top: 34px">Interactive developer portfolio</div>
+          <h1 id="intro-title" class="title" style="margin-top: 18px">Developer OS</h1>
+          <p id="intro-subtitle" class="subtitle">A verified portfolio, reimagined as a desktop.</p>
+          <div id="intro-line" class="intro-line"></div>
+        </div>
+        <div id="intro-taskbar" class="taskbar">
+          <div class="task-left"><div class="task-icon active"></div><div class="task-icon"></div><div class="task-icon"></div><div class="task-icon"></div></div>
+          <div class="task-right"><span class="task-time mono">v1.0 · portfolio shell</span><div class="task-icon"></div></div>
+        </div>
+      </section>
+
+      <section id="scene-workspace" class="clip" data-start="4" data-duration="4" data-track-index="1">
+        <div class="ground"></div>
+        <div class="workspace-layout">
+          <div class="workspace-header">
+            <div><div class="eyebrow">Explore the work</div><h2 class="workspace-heading">More than a static page.</h2></div>
+            <div class="workspace-badge">verified portfolio record</div>
+          </div>
+          <div class="window-row">
+            <div id="explorer-window" class="window">
+              <div class="window-top"><div class="window-title"><span class="window-dot"></span>Explorer</div><div class="window-actions"><i></i><i></i><i></i></div></div>
+              <div class="explorer-body">
+                <div class="explorer-row"><div class="explorer-name">Name</div><div>Type</div><div>State</div></div>
+                <div class="explorer-row"><div class="explorer-name"><span class="folder"></span>Projects</div><div>Workspace</div><div>Verified</div></div>
+                <div class="explorer-row"><div class="explorer-name"><span class="folder"></span>Technology</div><div>Collection</div><div>Verified</div></div>
+                <div class="explorer-row"><div class="explorer-name"><span class="folder"></span>Achievements</div><div>Record</div><div>Verified</div></div>
+              </div>
+            </div>
+            <div id="project-window" class="window">
+              <div class="window-top"><div class="window-title"><span class="window-dot"></span>Project Hub</div><div class="window-actions"><i></i><i></i><i></i></div></div>
+              <div class="project-grid">
+                <div class="project-card"><strong>Live data</strong><span>Public GitHub and weather states stay explicit.</span><div class="card-line"></div></div>
+                <div class="project-card"><strong>Local-first</strong><span>Personalization lives in the visitor’s browser.</span><div class="card-line"></div></div>
+                <div class="project-card"><strong>Responsive</strong><span>Desktop patterns adapt to smaller screens.</span><div class="card-line"></div></div>
+                <div class="project-card"><strong>Accessible</strong><span>Keyboard paths and honest states are part of the UI.</span><div class="card-line"></div></div>
+              </div>
+            </div>
+          </div>
+          <div class="workspace-footer"><b>Projects</b><span>•</span><span>skills</span><span>•</span><span>achievements</span><span>•</span><span>social links</span></div>
+        </div>
+      </section>
+
+      <section id="scene-evidence" class="clip" data-start="8" data-duration="4" data-track-index="1">
+        <div class="ground"></div>
+        <div class="evidence-layout">
+          <div class="evidence-header"><div class="eyebrow">Grounded by evidence</div><h2 class="evidence-heading">Answers with a boundary.</h2></div>
+          <div class="evidence-grid">
+            <div id="evidence-sources" class="evidence-panel"><div class="panel-label">Evidence sources</div><div class="node-stack">
+              <div class="evidence-node"><span class="node-mark"></span><div class="node-copy"><strong>Verified portfolio dossier</strong><span>Local facts, projects, skills, and achievements.</span></div></div>
+              <div class="evidence-node"><span class="node-mark teal"></span><div class="node-copy"><strong>Public GitHub retrieval</strong><span>Cited repository and profile evidence.</span></div></div>
+              <div class="evidence-node"><span class="node-mark muted"></span><div class="node-copy"><strong>Honest fallback state</strong><span>Unavailable data stays unavailable.</span></div></div>
+            </div></div>
+            <div id="assistant-window" class="window assistant-panel">
+              <div class="assistant-top"><div class="assistant-title"><span class="assistant-orb"></span>Portfolio Assistant</div><div class="citation">cited response</div></div>
+              <div class="chat"><div class="bubble user">What makes Developer OS different?</div><div class="bubble assistant"><span id="response-1" class="response-line">It turns a verified developer record</span><span id="response-2" class="response-line">into an interactive desktop workspace.</span><span id="response-3" class="response-line">Claims stay tied to evidence.</span></div></div>
+              <div id="fallback-note" class="fallback">When generation is unavailable, the application keeps its local facts and retrieval fallbacks visible.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="scene-stack" class="clip" data-start="12" data-duration="4" data-track-index="1">
+        <div class="ground"></div>
+        <div class="stack-layout">
+          <div class="eyebrow">Built for the web</div>
+          <h2 class="stack-heading">A portfolio with a real stack.</h2>
+          <p class="stack-subtitle">Open source, evidence-led, and ready to explore.</p>
+          <div id="stack-cloud" class="stack-cloud"><span class="chip highlight">React 19</span><span class="chip">TypeScript</span><span class="chip">Vite</span><span class="chip">Express</span><span class="chip">tRPC</span><span class="chip">Vitest</span><span class="chip">Tailwind CSS</span><span class="chip">Vercel</span></div>
+          <div id="stack-line" class="end-line"></div>
+          <div id="stack-note" class="end-note mono">github.com/vincenzo-afk/Developer-OS</div>
+          <div id="repo-card" class="repo-card"><div class="repo-label">Explore the source</div><h3>Developer OS</h3><p>Windows 11-inspired portfolio desktop for Bharani Kumar S.</p><span class="repo-link mono">vincenzo-afk / Developer-OS</span></div>
+        </div>
+      </section>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      const tl = gsap.timeline({ paused: true });
+
+      tl.from("#intro-signal", { scale: 0.55, opacity: 0, duration: 0.7, ease: "back.out(1.5)" }, 0.12)
+        .from("#intro-eyebrow", { y: 24, opacity: 0, duration: 0.5, ease: "power3.out" }, 0.42)
+        .from("#intro-title", { y: 48, opacity: 0, duration: 0.7, ease: "power3.out" }, 0.58)
+        .from("#intro-subtitle", { y: 24, opacity: 0, duration: 0.55, ease: "power3.out" }, 0.95)
+        .from("#intro-line", { scaleX: 0, duration: 0.65, ease: "power2.out" }, 1.25)
+        .from("#intro-taskbar", { y: 44, opacity: 0, duration: 0.6, ease: "power3.out" }, 1.55)
+        .from("#explorer-window", { x: -80, opacity: 0, duration: 0.7, ease: "power3.out" }, 4.25)
+        .from("#project-window", { x: 80, opacity: 0, duration: 0.7, ease: "power3.out" }, 4.42)
+        .from(".workspace-heading, .workspace-badge, .workspace-footer", { y: 22, opacity: 0, duration: 0.5, stagger: 0.08, ease: "power3.out" }, 4.1)
+        .from(".project-card", { y: 20, opacity: 0, duration: 0.45, stagger: 0.1, ease: "power2.out" }, 5.0)
+        .from("#evidence-sources", { x: -70, opacity: 0, duration: 0.7, ease: "power3.out" }, 8.3)
+        .from("#assistant-window", { x: 70, opacity: 0, duration: 0.7, ease: "power3.out" }, 8.46)
+        .from("#response-1", { opacity: 0, y: 10, duration: 0.38 }, 9.2)
+        .from("#response-2", { opacity: 0, y: 10, duration: 0.38 }, 9.65)
+        .from("#response-3", { opacity: 0, y: 10, duration: 0.38 }, 10.1)
+        .from("#fallback-note", { y: 18, opacity: 0, duration: 0.45, ease: "power2.out" }, 10.55)
+        .from(".stack-heading, .stack-subtitle", { y: 30, opacity: 0, duration: 0.58, stagger: 0.1, ease: "power3.out" }, 12.15)
+        .from(".chip", { y: 22, scale: 0.88, opacity: 0, duration: 0.45, stagger: 0.08, ease: "back.out(1.2)" }, 12.65)
+        .from("#repo-card", { x: 70, opacity: 0, duration: 0.7, ease: "power3.out" }, 13.05)
+        .from("#stack-line", { scaleX: 0, duration: 0.6, ease: "power2.out" }, 13.55)
+        .from("#stack-note", { y: 16, opacity: 0, duration: 0.45, ease: "power2.out" }, 13.85);
+
+      window.__timelines["developer-os-showcase"] = tl;
+    </script>
+  </body>
+</html>
