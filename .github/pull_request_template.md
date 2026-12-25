@@ -7,8 +7,7 @@ Describe the user-visible change and why it is needed.
 - [ ] `pnpm check`
 - [ ] `pnpm test`
 - [ ] `pnpm build`
-- [ ] Desktop behavior checked when relevant
-- [ ] Mobile behavior checked when relevant
+- [ ] `pnpm smoke` for visible changes, with screenshots attached
 
 ## Documentation and data accuracy
 

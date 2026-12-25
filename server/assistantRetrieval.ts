@@ -1,5 +1,6 @@
-import type { AssistantSource } from "@shared/assistant";
-import { ENV } from "./_core/env";
+import { repos as knownRepos } from "../client/src/data/portfolio.js";
+import type { AssistantSource } from "../shared/assistant.js";
+import { ENV } from "./_core/env.js";
 
 const GITHUB_USERNAME = "vincenzo-afk";
 const GITHUB_PROFILE_URL = `https://github.com/${GITHUB_USERNAME}`;
@@ -84,10 +85,13 @@ export function shouldSearchLiveWeb(question: string, hasPortfolioMatch: boolean
 
 export async function fetchGitHubSources(question: string): Promise<AssistantSource[]> {
   const headers = { Accept: "application/vnd.github+json", "User-Agent": "Developer-OS-Portfolio-Assistant" };
-  const [profile, repositories] = await Promise.all([
+  // GitHub returns at most 100 repositories per page.
+  const pages = Array.from({ length: Math.max(1, Math.ceil(knownRepos.length / 100)) }, (_, index) => index + 1);
+  const [profile, ...repositoryPages] = await Promise.all([
     fetchJson<GitHubProfile>(`https://api.github.com/users/${GITHUB_USERNAME}`, { headers }),
-    fetchJson<GitHubRepo[]>(`https://api.github.com/users/${GITHUB_USERNAME}/repos?per_page=100&sort=updated`, { headers }),
+    ...pages.map((page) => fetchJson<GitHubRepo[]>(`https://api.github.com/users/${GITHUB_USERNAME}/repos?per_page=100&sort=updated&page=${page}`, { headers })),
   ]);
+  const repositories = repositoryPages.flatMap((page) => page ?? []);
   const sources: AssistantSource[] = [];
 
   if (profile) {
@@ -101,7 +105,7 @@ export async function fetchGitHubSources(question: string): Promise<AssistantSou
     if (source) sources.push(source);
   }
 
-  if (repositories) {
+  if (repositories.length) {
     const terms = queryTerms(question);
     const candidates = [...repositories]
       .filter((repo) => !repo.archived)
@@ -153,13 +157,14 @@ export function formatEvidenceForPrompt(sources: AssistantSource[]) {
  * Gives visitors an honest, useful answer when the model is unavailable. It
  * repeats retrieved excerpts verbatim rather than inferring new claims.
  */
-export function evidenceFallbackAnswer(fallback: string, sources: AssistantSource[]) {
+export function evidenceFallbackAnswer(fallback: string, sources: AssistantSource[], fallbackIsRelevant = false) {
   if (!sources.length) return fallback;
   const evidence = sources.slice(0, 3).map((source, index) => {
     const excerpt = source.excerpt || "No public excerpt was available.";
     return `- [S${index + 1}] **${source.title}** — ${excerpt}`;
   }).join("\n");
   return [
+    ...(fallbackIsRelevant ? [fallback] : []),
     "The portfolio assistant model is temporarily unavailable, but I retrieved these relevant public sources:",
     evidence,
     "Open the source links below to review the original pages.",

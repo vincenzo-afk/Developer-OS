@@ -1,0 +1,250 @@
+/* Fonts, resets, and controls shared by every app. Colours come from the theme
+   variables that Desktop.tsx publishes on <html>. */
+:root {
+  /* Accent used as text, nudged towards the text colour for contrast. */
+  --accent-text: color-mix(in srgb, var(--accent) 65%, var(--text));
+  --accent-soft: color-mix(in srgb, var(--accent) 20%, transparent);
+  --speed: 160ms;
+  background: var(--desktop, #0d1220);
+  color: var(--text, #eceef4);
+  font-family: var(--ui, system-ui, sans-serif);
+  line-height: 1.5;
+}
+:root[data-motion="fast"] {
+  --speed: 70ms;
+}
+:root[data-motion="off"] {
+  --speed: 0ms;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+body {
+  font-size: 0.9rem;
+}
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd,
+blockquote,
+pre {
+  margin: 0;
+  padding: 0;
+}
+ul,
+ol {
+  list-style: none;
+}
+h1,
+h2,
+h3 {
+  line-height: 1.25;
+  text-wrap: balance;
+}
+img {
+  max-width: 100%;
+}
+[hidden] {
+  display: none !important;
+}
+button,
+input,
+select,
+textarea {
+  color: inherit;
+  font: inherit;
+}
+button {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: inherit;
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+a {
+  color: var(--accent-text);
+  text-underline-offset: 3px;
+}
+hr {
+  width: 100%;
+  margin: 0.4rem 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+code,
+pre {
+  font-family: var(--mono);
+}
+:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 1px;
+}
+::selection {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 2.1rem;
+  padding: 0.25rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--raised);
+  color: var(--text);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.button:focus-within {
+  outline: 2px solid var(--accent-text);
+}
+.button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.button.primary:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+input:not([type="checkbox"], [type="range"], [type="color"]),
+textarea,
+select {
+  min-height: 2.1rem;
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+}
+textarea {
+  resize: vertical;
+}
+select option {
+  background: var(--surface);
+  color: var(--text);
+}
+input[type="range"],
+input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+input[role="switch"] {
+  position: relative;
+  width: 2.5rem;
+  height: 1.35rem;
+  margin: 0;
+  border: 1px solid var(--dim);
+  border-radius: 1rem;
+  background: var(--raised);
+  appearance: none;
+  cursor: pointer;
+}
+input[role="switch"]::after {
+  position: absolute;
+  top: 50%;
+  left: 3px;
+  width: 0.9rem;
+  height: 0.9rem;
+  border-radius: 50%;
+  background: var(--dim);
+  content: "";
+  translate: 0 -50%;
+  transition: left var(--speed);
+}
+input[role="switch"]:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+input[role="switch"]:checked::after {
+  left: calc(100% - 0.9rem - 3px);
+  background: var(--on-accent);
+}
+
+.tag {
+  flex: none;
+  padding: 0.05rem 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--dim);
+  font-size: 0.75rem;
+}
+.tag-live {
+  border-color: var(--term-green);
+  color: color-mix(in srgb, var(--term-green) 80%, var(--text));
+}
+.tag-building {
+  border-color: var(--term-yellow);
+  color: color-mix(in srgb, var(--term-yellow) 80%, var(--text));
+}
+[data-mode="light"] .tag-live {
+  border-color: #0b7564;
+  color: #0b6455;
+}
+[data-mode="light"] .tag-building {
+  border-color: #945400;
+  color: #7d4700;
+}
+.empty {
+  padding: 1.5rem;
+  color: var(--dim);
+}
+.note {
+  color: var(--dim);
+  font-size: 0.82rem;
+}
+.lead {
+  font-size: 1.05rem;
+}
+
+.crash {
+  display: grid;
+  gap: 1rem;
+  align-content: center;
+  height: 100%;
+  padding: 2rem;
+  background: #0d1220;
+  color: #eceef4;
+  font-family: monospace;
+}
+.crash pre {
+  overflow: auto;
+  max-height: 40vh;
+  color: #ff9b9b;
+  white-space: pre-wrap;
+}

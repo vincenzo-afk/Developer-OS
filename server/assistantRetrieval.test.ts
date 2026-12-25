@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { AssistantSource } from "@shared/assistant";
-import { evidenceFallbackAnswer, formatEvidenceForPrompt, shouldSearchLiveWeb } from "./assistantRetrieval";
+import type { AssistantSource } from "../shared/assistant.js";
+import { evidenceFallbackAnswer, formatEvidenceForPrompt, shouldSearchLiveWeb } from "./assistantRetrieval.js";
 
 const sources: AssistantSource[] = [
   {
@@ -45,6 +45,12 @@ describe("Assistant retrieval policy", () => {
     expect(answer).toContain("[S1] **Bharani Kumar S on GitHub**");
     expect(answer).toContain("Public developer profile");
     expect(answer).toContain("[S2] **Public developer article**");
+  });
+
+  it("leads with the portfolio answer when it matches the question", () => {
+    const answer = evidenceFallbackAnswer("Kernel-One is a project.", sources, true);
+    expect(answer.startsWith("Kernel-One is a project.")).toBe(true);
+    expect(answer).toContain("[S1]");
   });
 
   it("uses the portfolio-only fallback when no public sources could be retrieved", () => {
