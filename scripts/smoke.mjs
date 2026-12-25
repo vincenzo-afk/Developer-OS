@@ -123,6 +123,20 @@ const checks = {
     await input.pressSequentially("b");
     assert.equal(await input.inputValue(), "echo abc", "caret moves");
     await input.press("Enter");
+    // A suggestion from history completes with the right arrow.
+    await input.fill("echo a");
+    await input.press("ArrowRight");
+    assert.equal(await input.inputValue(), "echo abc", "suggestion");
+    await input.fill("");
+    await type("sudo su");
+    await page.locator(".terminal-input", { hasText: "root㉿kali" }).waitFor();
+    await input.fill("cat note.txt | grpe -i 'x'");
+    await shoot(page, "terminal-root");
+    await input.fill("");
+    await type("exit");
+    await type("notify-send Hello world");
+    await page.locator(".toasts", { hasText: "Hello" }).waitFor();
+    await shoot(page, "toast");
     await type("sleep 60");
     await page.keyboard.press("Control+c");
     await log.getByText("^C", { exact: true }).waitFor();
@@ -211,9 +225,36 @@ const checks = {
     });
     await made.click({ button: "right" });
     await shoot(page, "files-menu");
-    await page.getByRole("menuitem", { name: "Delete" }).click();
-    await page.keyboard.press("Enter");
+    await page.getByRole("menuitem", { name: "Move to Trash" }).click();
     await made.waitFor({ state: "detached" });
+    await page.locator(".files > aside button", { hasText: "Trash" }).click();
+    await made.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Restore" }).click();
+    await made.waitFor({ state: "detached" });
+    await page.locator(".files > aside button", { hasText: "Home" }).click();
+    await made.waitFor();
+    return page;
+  },
+
+  async tray() {
+    const page = await open("?app=files");
+    for (const name of [
+      /^Network/,
+      "Volume",
+      /^Notif/,
+      /^Clock/,
+      "Session menu",
+    ]) {
+      await page.locator(".tray").getByRole("button", { name }).first().click();
+      const box = await page.locator(".popover").boundingBox();
+      assert.ok(box.x >= 0 && box.x + box.width <= 1440, `${name} fits`);
+      await shoot(page, `tray-${String(name).replace(/\W/g, "")}`);
+    }
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator(".popover").count(), 0);
+    await page.getByRole("button", { name: "Go", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Trash" }).click();
+    await page.getByText("Nothing here yet.").waitFor();
     return page;
   },
 
@@ -272,6 +313,9 @@ const checks = {
     await page.keyboard.press("Control+k");
     await page.getByRole("button", { name: "Shut down" }).click();
     await page.getByRole("button", { name: "Power on" }).click();
+    await page.locator(".grub").waitFor();
+    await shoot(page, "grub");
+    await page.keyboard.press("Enter");
     await page.locator(".boot").waitFor();
     await shoot(page, "boot");
     return page;

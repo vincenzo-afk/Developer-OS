@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { Lock, Volume2, VolumeX, Wifi, WifiOff } from "lucide-react";
 import { profile } from "@/data/portfolio";
-import { setConfig, type Config } from "@/lib/config";
+import type { Config } from "@/lib/config";
 import type { Win } from "@/lib/windowManager";
 import { apps, launchers, type AppId } from "./registry";
+import { Tray } from "./Tray";
 import { AppIcon, BrandMark } from "./ui";
 
 export function useNow(interval = 1000) {
@@ -37,13 +37,13 @@ export const formatClock = (now: Date, style: Config["clock"]) =>
     hour12: style === "h12",
   });
 
-function Calendar({ now }: { now: Date }) {
+export function Calendar({ now }: { now: Date }) {
   const [offset, setOffset] = useState(0);
   const month = new Date(now.getFullYear(), now.getMonth() + offset, 1);
   const lead = (month.getDay() + 6) % 7;
   const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
   return (
-    <div className="calendar" role="dialog" aria-label="Calendar">
+    <div className="calendar">
       <header>
         <button
           aria-label="Previous month"
@@ -99,35 +99,16 @@ type Props = {
   onTask: (win: Win<AppId>) => void;
   onTaskMenu: (event: React.MouseEvent, win: Win<AppId>) => void;
   onWorkspace: (index: number) => void;
-  onLock: () => void;
+  titleOf: (win: Win<AppId>) => string;
 };
 
 export function Panel(props: Props) {
   const { config, windows, workspace } = props;
-  const now = useNow();
-  const online = useOnline();
-  const [calendar, setCalendar] = useState(false);
-
-  useEffect(() => {
-    if (!calendar) return;
-    const close = (event: Event) => {
-      const inside =
-        event.target instanceof Element && event.target.closest(".clock-area");
-      if (event instanceof KeyboardEvent ? event.key === "Escape" : !inside) {
-        setCalendar(false);
-      }
-    };
-    window.addEventListener("pointerdown", close);
-    window.addEventListener("keydown", close);
-    return () => {
-      window.removeEventListener("pointerdown", close);
-      window.removeEventListener("keydown", close);
-    };
-  }, [calendar]);
+  const [trayOpen, setTrayOpen] = useState(false);
 
   return (
     <nav
-      className={`panel ${props.menuOpen || calendar ? "is-held" : ""}`}
+      className={`panel ${props.menuOpen || trayOpen ? "is-held" : ""}`}
       aria-label="Panel"
     >
       <button
@@ -179,56 +160,18 @@ export function Panel(props: Props) {
             <button
               key={win.id}
               className={win.minimized ? "is-minimized" : undefined}
-              aria-label={`${apps[win.app].title}${win.minimized ? ", minimised" : ""}`}
+              aria-label={`${props.titleOf(win)}${win.minimized ? ", minimised" : ""}`}
               aria-pressed={props.focusedId === win.id}
-              title={apps[win.app].title}
+              title={props.titleOf(win)}
               onClick={() => props.onTask(win)}
               onContextMenu={event => props.onTaskMenu(event, win)}
             >
               <AppIcon id={win.app} size={18} />
-              {config.panelLabels && <span>{apps[win.app].title}</span>}
+              {config.panelLabels && <span>{props.titleOf(win)}</span>}
             </button>
           ))}
       </div>
-      <div className="tray">
-        <span
-          role="img"
-          title={online ? "Online" : "Offline"}
-          aria-label={online ? "Online" : "Offline"}
-        >
-          {online ? <Wifi size={16} /> : <WifiOff size={16} />}
-        </span>
-        <button
-          aria-label="Interface sounds"
-          aria-pressed={config.sound}
-          title={config.sound ? "Mute sounds" : "Enable sounds"}
-          onClick={() => setConfig({ sound: !config.sound })}
-        >
-          {config.sound ? <Volume2 size={16} /> : <VolumeX size={16} />}
-        </button>
-        <div className="clock-area">
-          <button
-            aria-expanded={calendar}
-            aria-label="Clock and calendar"
-            onClick={() => setCalendar(!calendar)}
-          >
-            {config.clockDate && (
-              <span className="clock-date">
-                {now.toLocaleDateString([], {
-                  weekday: "short",
-                  day: "numeric",
-                  month: "short",
-                })}
-              </span>
-            )}
-            <time>{formatClock(now, config.clock)}</time>
-          </button>
-          {calendar && <Calendar now={now} />}
-        </div>
-        <button aria-label="Lock screen" title="Lock" onClick={props.onLock}>
-          <Lock size={15} />
-        </button>
-      </div>
+      <Tray config={config} onOpenChange={setTrayOpen} />
     </nav>
   );
 }

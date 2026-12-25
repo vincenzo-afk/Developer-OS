@@ -351,35 +351,16 @@
 .tray {
   align-items: stretch;
 }
-.tray > span,
-.tray > button {
-  display: flex;
-  align-items: center;
+.tray-item > button {
   padding: 0 0.45rem;
 }
-.clock-area {
-  position: relative;
-  display: flex;
-}
-.clock-area > button {
+.tray-clock > button {
   gap: 0.5rem;
   padding: 0 0.5rem;
   font-variant-numeric: tabular-nums;
 }
 .calendar {
-  position: absolute;
-  right: 0;
-  width: 17rem;
-  padding: 0.8rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--window);
-}
-[data-panel="top"] .calendar {
-  top: calc(100% + 6px);
-}
-[data-panel="bottom"] .calendar {
-  bottom: calc(100% + 6px);
+  width: 15.5rem;
 }
 .calendar header {
   display: flex;
@@ -808,7 +789,8 @@
   .launchers,
   .clock-date,
   .tasks span:last-child:not(.app-icon),
-  .tray > span {
+  .tray-network,
+  .tray-battery {
     display: none !important;
   }
   .panel .tasks button {
@@ -830,5 +812,156 @@
 @media (prefers-reduced-motion: reduce) {
   :root:root {
     --speed: 0ms;
+  }
+}
+
+/* Tray popovers, notifications, menu bars and the boot menu */
+.tray-item {
+  position: relative;
+  display: flex;
+}
+.popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 1;
+  min-width: 14rem;
+  max-height: 70vh;
+  padding: 0.8rem;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: min(var(--radius), 6px);
+  background: var(--window);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+}
+[data-panel="bottom"] .popover {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+.popover p {
+  margin: 0.3rem 0;
+  color: var(--dim);
+}
+.popover dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.2rem 1rem;
+  margin: 0.5rem 0 0;
+}
+.popover dd {
+  margin: 0;
+}
+.popover label {
+  display: block;
+  margin: 0.5rem 0;
+}
+.popover input[type="range"] {
+  width: 100%;
+}
+.popover ul {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0 0 0.7rem;
+  padding: 0;
+  list-style: none;
+}
+.popover li small {
+  float: right;
+  color: var(--dim);
+}
+.panel .power-list button {
+  justify-content: flex-start;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.45rem 0.5rem;
+}
+.toasts {
+  position: absolute;
+  top: calc(var(--panel-size) + 0.8rem);
+  right: 0.8rem;
+  z-index: 9200;
+  display: grid;
+  gap: 0.5rem;
+  width: min(20rem, calc(100vw - 1.6rem));
+  pointer-events: none;
+}
+[data-panel="bottom"] .toasts {
+  top: 0.8rem;
+}
+.toasts > div {
+  padding: 0.7rem 0.9rem;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: min(var(--radius), 6px);
+  background: var(--window);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+  overflow-wrap: anywhere;
+}
+.toasts p {
+  margin: 0.2rem 0 0;
+  color: var(--dim);
+}
+.popup-menu button:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.menu-bar {
+  display: flex;
+  flex: none;
+  padding: 0 0.3rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--window);
+  color: var(--text);
+  font-family: var(--ui);
+  font-size: 0.82rem;
+}
+.menu-bar button {
+  padding: 0.25rem 0.6rem;
+  border-radius: 3px;
+}
+.menu-bar button:hover {
+  background: var(--raised);
+}
+.grub {
+  min-height: 100dvh;
+  padding: 2rem;
+  background: #000;
+  color: #c9c9c9;
+  font-family: var(--mono);
+  font-size: 0.95rem;
+  text-align: center;
+}
+.grub h1 {
+  margin: 0 0 1.5rem;
+  font: inherit;
+}
+.grub ul {
+  max-width: 48rem;
+  min-height: 45vh;
+  margin: 0 auto 1.5rem;
+  padding: 0.6rem;
+  border: 2px solid #c9c9c9;
+  list-style: none;
+  text-align: left;
+}
+.grub button {
+  width: 100%;
+  padding: 0.25rem 0.6rem;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.grub [aria-current="true"] {
+  background: #c9c9c9;
+  color: #000;
+}
+@media (max-width: 720px) {
+  .popover {
+    position: fixed;
+    top: calc(var(--panel-size) + 4px);
+    right: 0.4rem;
+  }
+  [data-panel="bottom"] .popover {
+    bottom: calc(var(--panel-size) + 4px);
   }
 }

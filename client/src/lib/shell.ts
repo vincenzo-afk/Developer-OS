@@ -22,7 +22,12 @@ import {
   type ConfigKey,
 } from "./config";
 import { globToRegExp, parseLine, type Word } from "./shellSyntax";
-import { packageCommand, sizeOf, systemCommands } from "./shellSystem";
+import {
+  packageCommand,
+  packages,
+  sizeOf,
+  systemCommands,
+} from "./shellSystem";
 import {
   fail,
   filterLines,
@@ -835,9 +840,14 @@ export const commands: Record<string, Command> = {
   },
   exit: {
     usage: "exit",
-    about: "Close this terminal",
+    about: "Leave the root shell, or close this terminal",
     group: "system",
-    run: () => ({ effects: [{ type: "exit" }] }),
+    run: ({ context: { session } }) => {
+      if (!session?.root) return { effects: [{ type: "exit" }] };
+      session.root = false;
+      session.env.USER = "bharani";
+      return {};
+    },
   },
 };
 
@@ -891,6 +901,7 @@ export const newSession = (): Session => ({
   },
   aliases: { ...aliases },
   lastOk: true,
+  root: false,
 });
 
 /** Where output goes while a command line is still running. */
@@ -963,6 +974,56 @@ async function expand(word: Word, frame: Frame, globbing: boolean) {
     : [value];
 }
 
+/** Letters to add, drop or swap to turn one word into another. */
+function distance(from: string, to: string) {
+  let row = Array.from({ length: to.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= from.length; i += 1) {
+    const next = [i];
+    for (let j = 1; j <= to.length; j += 1) {
+      next.push(
+        Math.min(
+          row[j] + 1,
+          next[j - 1] + 1,
+          row[j - 1] + (from[i - 1] === to[j - 1] ? 0 : 1)
+        )
+      );
+    }
+    row = next;
+  }
+  return row[to.length];
+}
+
+function notFound(name: string) {
+  if (Object.hasOwn(packages, name)) {
+    return fail(
+      `Command '${name}' not found, but can be installed with:\nsudo apt install ${name}`
+    );
+  }
+  const reach = name.length > 4 ? 2 : 1;
+  const letters = (word: string) => Array.from(word).sort().join("");
+  const near = Object.keys(commands).filter(
+    known =>
+      name.length > 1 &&
+      (distance(name, known) <= reach || letters(name) === letters(known))
+  );
+  return fail(
+    near.length
+      ? `Command '${name}' not found, did you mean:\n${near
+          .slice(0, 4)
+          .map(known => `  command '${known}'`)
+          .join("\n")}`
+      : `${name}: command not found`
+  );
+}
+
+/** Whether the first word of a line would run something. */
+export const isCommand = (name: string, context: ShellContext) =>
+  Object.hasOwn(commands, name) ||
+  Object.hasOwn(context.session?.aliases ?? aliases, name) ||
+  Boolean(packageCommand(name) ?? findApp(context, name)) ||
+  (name.includes("/") &&
+    lookup(resolvePath(context.cwd, name))?.type === "file");
+
 async function runCommand(
   words: string[],
   frame: Frame,
@@ -972,6 +1033,11 @@ async function runCommand(
 ): Promise<Output> {
   const [name, ...raw] = words;
   const { context } = frame;
+  if (name === "sudo" && /^(su|-i|-s)$/.test(raw[0] ?? "")) {
+    frame.session.root = true;
+    frame.session.env.USER = "root";
+    return {};
+  }
   if (name === "sudo" && raw.length && raw[0] !== "hire-me") {
     const alias = Object.hasOwn(frame.session.aliases, raw[0])
       ? frame.session.aliases[raw[0]].split(" ")
@@ -1010,7 +1076,7 @@ async function runCommand(
     : packageCommand(name);
   if (!command) {
     const app = findApp(context, name);
-    if (!app) return fail(`zsh: command not found: ${name}`);
+    if (!app) return notFound(name);
     const target =
       raw[0] && ["files", "editor"].includes(app.id)
         ? resolvePath(context.cwd, raw[0])
@@ -1173,7 +1239,7 @@ export function runShell(
       effect: out.effect ?? (() => {}),
       signal: out.signal ?? new AbortController().signal,
     },
-    root: false,
+    root: context.session?.root ?? false,
     depth: 0,
   });
 }

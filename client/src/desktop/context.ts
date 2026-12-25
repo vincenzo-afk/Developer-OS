@@ -13,6 +13,8 @@ export type DesktopActions = {
   closeWindow: (id: string, force?: boolean) => void;
   /** Registers a check that can keep a window open by returning false. */
   guardClose: (id: string, guard: (() => boolean) | null) => void;
+  /** Names a window after what it shows. */
+  setTitle: (id: string, title: string) => void;
   power: (action: PowerAction) => void;
   processes: Process[];
   github: GitHubState;

@@ -161,31 +161,35 @@ async function download(name: string, url: string, input: Input) {
 }
 
 // Extra packages that apt can add. Installed ones live in /usr/bin.
-const packages: Record<string, { about: string; run: Command["run"] }> = {
-  cowsay: {
-    about: "configurable talking cow",
-    run: ({ args, stdin }) => {
-      const words = (args.join(" ") || stdin?.join(" ") || "moo").slice(0, 200);
-      const edge = "-".repeat(words.length + 2);
-      return {
-        lines: text(
-          ` ${edge}\n< ${words} >\n ${edge}\n        \\   ^__^\n         \\  (oo)\\_______\n            (__)\\       )\\/\\\n                ||----w |\n                ||     ||`
-        ),
-      };
+export const packages: Record<string, { about: string; run: Command["run"] }> =
+  {
+    cowsay: {
+      about: "configurable talking cow",
+      run: ({ args, stdin }) => {
+        const words = (args.join(" ") || stdin?.join(" ") || "moo").slice(
+          0,
+          200
+        );
+        const edge = "-".repeat(words.length + 2);
+        return {
+          lines: text(
+            ` ${edge}\n< ${words} >\n ${edge}\n        \\   ^__^\n         \\  (oo)\\_______\n            (__)\\       )\\/\\\n                ||----w |\n                ||     ||`
+          ),
+        };
+      },
     },
-  },
-  fortune: {
-    about: "a line from Bharani's notes",
-    run: () => {
-      const lines = [
-        identity.philosophy,
-        identity.objective,
-        identity.research.current_question,
-      ];
-      return { lines: text(lines[Math.floor(Math.random() * lines.length)]) };
+    fortune: {
+      about: "a line from Bharani's notes",
+      run: () => {
+        const lines = [
+          identity.philosophy,
+          identity.objective,
+          identity.research.current_question,
+        ];
+        return { lines: text(lines[Math.floor(Math.random() * lines.length)]) };
+      },
     },
-  },
-};
+  };
 const isInstalled = (name: string) => Boolean(lookup(`/usr/bin/${name}`));
 export const packageCommand = (name: string): Command | undefined =>
   Object.hasOwn(packages, name) && isInstalled(name)
@@ -795,6 +799,42 @@ export const systemCommands: Record<string, Command> = {
     about: "Close everything and log out",
     group: "system",
     run: () => ({ effects: [{ type: "power", action: "logout" }] }),
+  },
+  su: {
+    usage: "sudo su",
+    about: "Become root until exit",
+    group: "system",
+    run: ({ root }) =>
+      root ? {} : fail("su: Authentication failure (try sudo su)"),
+  },
+  who: {
+    usage: "who",
+    about: "Who is logged in",
+    group: "system",
+    run: ({ context }) => {
+      const since = new Date(context.now.getTime() - context.uptime);
+      return {
+        lines: text(
+          `bharani  tty7         ${since.toISOString().slice(0, 16).replace("T", " ")} (:0)`
+        ),
+      };
+    },
+  },
+  "notify-send": {
+    usage: "notify-send TITLE [TEXT]",
+    about: "Show a desktop notification",
+    group: "desktop",
+    literal: true,
+    run: ({ raw: [title, ...body] }) =>
+      title
+        ? { effects: [{ type: "notify", title, body: body.join(" ") }] }
+        : fail("usage: notify-send TITLE [TEXT]"),
+  },
+  "kali-undercover": {
+    usage: "kali-undercover",
+    about: "Disguise the desktop as an office PC, or change back",
+    group: "desktop",
+    run: () => ({ effects: [{ type: "undercover" }] }),
   },
   dmesg: {
     usage: "dmesg",

@@ -6,6 +6,66 @@ import type { Config } from "@/lib/config";
 import { formatClock, useNow } from "./Panel";
 import { BrandMark } from "./ui";
 
+const bootEntries = [
+  { id: "normal", label: "Developer OS" },
+  { id: "settings", label: "Developer OS (recovery mode: default settings)" },
+  { id: "files", label: "Developer OS (recovery mode: original files)" },
+] as const;
+export type BootEntry = (typeof bootEntries)[number]["id"];
+
+/** The boot loader's menu, shown after a restart. */
+export function BootMenu({ onBoot }: { onBoot: (entry: BootEntry) => void }) {
+  const [selected, setSelected] = useState(0);
+  const [seconds, setSeconds] = useState<number | null>(5);
+  useEffect(() => {
+    if (seconds === null) return;
+    const timer = setTimeout(
+      () => (seconds > 1 ? setSeconds(seconds - 1) : onBoot("normal")),
+      1000
+    );
+    return () => clearTimeout(timer);
+  }, [seconds, onBoot]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      setSeconds(null);
+      if (event.key === "Enter") {
+        event.preventDefault();
+        onBoot(bootEntries[selected].id);
+      } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const step = event.key === "ArrowDown" ? 1 : bootEntries.length - 1;
+        setSelected((selected + step) % bootEntries.length);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selected, onBoot]);
+  return (
+    <main className="grub">
+      <h1>Boot menu</h1>
+      <ul>
+        {bootEntries.map((entry, index) => (
+          <li key={entry.id}>
+            <button
+              aria-current={index === selected}
+              onPointerEnter={() => setSelected(index)}
+              onClick={() => onBoot(entry.id)}
+            >
+              {entry.label}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p>Use the arrow keys to choose an entry and Enter to start it.</p>
+      <p role="timer">
+        {seconds === null
+          ? ""
+          : `The first entry starts automatically in ${seconds}s.`}
+      </p>
+    </main>
+  );
+}
+
 export function BootScreen({ onDone }: { onDone: () => void }) {
   const [shown, setShown] = useState(1);
   useEffect(() => {

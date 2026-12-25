@@ -20,6 +20,8 @@ export type Effect =
   | { type: "config"; changes: Partial<Config> }
   | { type: "preset"; id: string }
   | { type: "resetConfig" }
+  | { type: "undercover" }
+  | { type: "notify"; title: string; body: string }
   | { type: "program"; program: Program }
   | { type: "closeWindow"; id: string }
   | { type: "power"; action: "logout" | "restart" | "off" };
@@ -39,6 +41,8 @@ export type Session = {
   env: Record<string, string>;
   aliases: Record<string, string>;
   lastOk: boolean;
+  /** Set by sudo su until exit. */
+  root: boolean;
 };
 
 export type ShellContext = {

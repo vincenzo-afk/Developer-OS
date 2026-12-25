@@ -11,9 +11,9 @@ This is a web page, not an operating system. Commands are written in TypeScript 
 
 ## What you can do
 
-- **Terminal**: 86 commands with pipes, redirects, variables, scripts, `&&` and `||`, tab completion and history. Edit files with `nano`, watch windows with `top` and close them with `kill`.
-- **Files, Projects and Text Editor**: browse, search and pin all public repositories. Create, rename, edit and delete files in the home folder. Changes stay in your browser, and `reset-home` undoes them.
-- **Task Manager and power menu**: every open window is a process. Lock, log out, restart or shut down.
+- **Terminal**: 89 commands with pipes, redirects, variables, scripts, `&&` and `||`, tab completion and history. Suggestions from history and syntax colours work like Kali's zsh, and `sudo su` gives a root prompt. Edit files with `nano`, watch windows with `top` and close them with `kill`.
+- **Files, Projects and Text Editor**: browse, search and pin all public repositories. Create, rename and edit files in the home folder, and restore deleted ones from the Trash. Changes stay in your browser, and `reset-home` undoes them.
+- **Task Manager and power menu**: every open window is a process. Lock, log out, restart to a boot menu, or shut down. The panel has network, volume, battery, notification and calendar menus.
 - **Mission Control, Toolchain, Achievements, Profile**: current builds, research, skills and hackathon entries, taken from the GitHub profile.
 - **Browser**: search the web and open any public site. Sites that refuse to be framed are shown as readable text.
 - **GitHub Monitor**: live figures, with a dated snapshot when GitHub is unreachable or rate-limited.
@@ -24,12 +24,14 @@ Windows drag, resize, snap to edges and move between workspaces. On phones, each
 
 ### Shortcuts
 
-| Keys                                                         | Action                                |
-| ------------------------------------------------------------ | ------------------------------------- |
-| <kbd>Ctrl</kbd>/<kbd>Cmd</kbd> + <kbd>K</kbd>                | Open the applications menu and search |
-| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd>              | New terminal                          |
-| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>←</kbd>/<kbd>→</kbd> | Switch workspace                      |
-| <kbd>Alt</kbd> + <kbd>`</kbd>                                | Cycle windows                         |
+| Keys                                                         | Action                                  |
+| ------------------------------------------------------------ | --------------------------------------- |
+| <kbd>Ctrl</kbd>/<kbd>Cmd</kbd> + <kbd>K</kbd>                | Open the applications menu and search   |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd>              | New terminal                            |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>←</kbd>/<kbd>→</kbd> | Switch workspace                        |
+| <kbd>Alt</kbd> + <kbd>`</kbd>                                | Cycle windows                           |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>L</kbd>              | Lock the screen                         |
+| <kbd>Ctrl</kbd> + <kbd>P</kbd> in a terminal                 | Switch between one and two-line prompts |
 
 Link straight to an app with `?app=`, for example `/?app=projects`.
 
@@ -37,12 +39,12 @@ Link straight to an app with `?app=`, for example `/?app=projects`.
 
 ![The Settings app showing the nine presets](docs/settings.png)
 
-There are 42 settings, saved in your browser:
+There are 43 settings, saved in your browser:
 
 - **9 themes**: Kali Dark, Kali Light, Kali Purple, BackTrack, Phosphor, Nord, Dracula, Gruvbox and Undercover, each with any accent colour.
 - **8 generated wallpapers**, or your own image or video.
 - **Panel**: position, height, opacity, auto-hide, launchers, workspace switcher and clock.
-- **Windows**: button style and side, title alignment, corner radius, opacity, blur, shadow and snapping.
+- **Windows**: button style and side, title alignment, menu bars, corner radius, opacity, blur, shadow and snapping.
 - **Terminal**: colour scheme, font, size, opacity, prompt and cursor.
 - **Effects**: animation speed, scanlines, boot sequence and sounds.
 

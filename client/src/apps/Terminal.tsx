@@ -1,7 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { applyPreset, resetConfig, setConfig, useConfig } from "@/lib/config";
+import {
+  applyPreset,
+  resetConfig,
+  setConfig,
+  toggleUndercover,
+  useConfig,
+} from "@/lib/config";
+import { notify } from "@/lib/notifications";
 import {
   complete,
+  isCommand,
   neofetch,
   newSession,
   promptPath,
@@ -15,11 +23,12 @@ import { trpc } from "@/lib/trpc";
 import { HOME, lookup } from "@/lib/vfs";
 import { useDesktop } from "@/desktop/context";
 import { appIds, apps, isAppId, type AppProps } from "@/desktop/registry";
+import { MenuBar } from "@/desktop/ui";
 import { TerminalProgram } from "./TerminalPrograms";
 
 type Entry =
   | { kind: "output"; lines: Line[] }
-  | { kind: "input"; cwd: string; text: string; ok: boolean };
+  | { kind: "input"; cwd: string; text: string; ok: boolean; root: boolean };
 
 const shellApps = appIds.map(id => ({
   id,
@@ -30,7 +39,93 @@ const suggestions = ["help", "projects", "missions", "preset", "sudo hire-me"];
 const MAX_ENTRIES = 200;
 const MAX_LINES = 3000;
 
-function Prompt({ cwd, ok = true }: { cwd: string; ok?: boolean }) {
+const HISTORY_KEY = "developer-os-history";
+const MAX_HISTORY = 200;
+
+function readHistory(): string[] {
+  try {
+    const saved: unknown = JSON.parse(
+      localStorage.getItem(HISTORY_KEY) ?? "[]"
+    );
+    return Array.isArray(saved)
+      ? saved.filter(item => typeof item === "string").slice(-MAX_HISTORY)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Colours a line the way zsh-syntax-highlighting does. */
+function highlight(line: string, known: (name: string) => boolean) {
+  const pattern = /\s+|'[^']*'?|"[^"]*"?|\|\||&&|>>|[|;<>&]|[^\s|;&<>'"]+/g;
+  let first = true;
+  return Array.from(line.matchAll(pattern), ([text]) => {
+    let style = "";
+    if (/^(\|\|?|&&?|;)$/.test(text)) {
+      first = true;
+      style = "t-operator";
+    } else if (/^[<>]/.test(text)) style = "t-operator";
+    else if (/^['"]/.test(text)) style = "t-warn";
+    else if (text.trim()) {
+      if (first && !/^\w+=/.test(text)) {
+        style = known(text) ? "t-good" : "t-unknown";
+        first = text === "sudo";
+      } else if (text.startsWith("-")) style = "t-good";
+      else if (/[*?]/.test(text)) style = "t-operator";
+    }
+    return { text, style };
+  });
+}
+
+/** The command being typed, its cursor, and the rest of a suggestion. */
+function Typed({
+  parts,
+  caret,
+  ghost,
+}: {
+  parts: { text: string; style: string }[];
+  caret: number;
+  ghost: string;
+}) {
+  let at = 0;
+  let drawn = false;
+  const pieces = parts.map(({ text, style }, index) => {
+    const local = caret - at;
+    at += text.length;
+    if (local < 0 || local >= text.length) {
+      return (
+        <span key={index} className={style}>
+          {text}
+        </span>
+      );
+    }
+    drawn = true;
+    return (
+      <span key={index} className={style}>
+        {text.slice(0, local)}
+        <i>{text[local]}</i>
+        {text.slice(local + 1)}
+      </span>
+    );
+  });
+  return (
+    <span className="terminal-typed" aria-hidden="true">
+      {pieces}
+      {!drawn && <i>{ghost[0]}</i>}
+      <span className="t-ghost">{ghost.slice(1)}</span>
+    </span>
+  );
+}
+
+function Prompt({
+  cwd,
+  ok = true,
+  root = false,
+}: {
+  cwd: string;
+  ok?: boolean;
+  root?: boolean;
+}) {
   const { prompt } = useConfig();
   const path = promptPath(cwd);
   if (prompt === "minimal") {
@@ -40,7 +135,7 @@ function Prompt({ cwd, ok = true }: { cwd: string; ok?: boolean }) {
       </span>
     );
   }
-  if (prompt === "oneline") {
+  if (prompt === "oneline" && !root) {
     return (
       <span className="prompt">
         <b className="t-user">bharani@kali</b>:<b className="t-dir">{path}</b>
@@ -48,23 +143,25 @@ function Prompt({ cwd, ok = true }: { cwd: string; ok?: boolean }) {
       </span>
     );
   }
-  if (prompt === "root") {
+  if (prompt === "root" || (prompt === "oneline" && root)) {
     return (
       <span className="prompt">
         <b className="t-bad">root@kali</b>:<b className="t-dir">{path}</b>#{" "}
       </span>
     );
   }
+  const frame = root ? "t-user" : "t-frame";
+  const user = root ? "t-bad" : "t-user";
   return (
     <span className="prompt">
-      <span className="t-frame">┌──(</span>
-      <b className="t-user">bharani㉿kali</b>
-      <span className="t-frame">)-[</span>
+      <span className={frame}>┌──(</span>
+      <b className={user}>{root ? "root" : "bharani"}㉿kali</b>
+      <span className={frame}>)-[</span>
       <b>{path}</b>
-      <span className="t-frame">]</span>
+      <span className={frame}>]</span>
       {"\n"}
-      <span className="t-frame">└─</span>
-      <b className={ok ? "t-user" : "t-bad"}>$</b>{" "}
+      <span className={frame}>└─</span>
+      <b className={ok ? user : "t-bad"}>{root ? "#" : "$"}</b>{" "}
     </span>
   );
 }
@@ -113,11 +210,13 @@ export default function Terminal({ win, active }: AppProps) {
   const [input, setInput] = useState("");
   const [caret, setCaret] = useState(0);
   const [ok, setOk] = useState(true);
-  const [history, setHistory] = useState<string[]>([]);
+  const [history, setHistory] = useState(readHistory);
   const [recall, setRecall] = useState<number | null>(null);
   const [program, setProgram] = useState<Program | null>(null);
   const [running, setRunning] = useState<AbortController | null>(null);
   const [session] = useState(newSession);
+  /** Kept because opening a menu can clear the real selection. */
+  const selection = useRef("");
   const pending = useRef<Line[]>([]);
   const field = useRef<HTMLInputElement>(null);
   const screen = useRef<HTMLDivElement>(null);
@@ -135,6 +234,18 @@ export default function Terminal({ win, active }: AppProps) {
     now: new Date(),
     uptime: Date.now() - startedAt,
   });
+  const known = context();
+  const suggestion =
+    input && caret === input.length && !running
+      ? (history.findLast(item => item.startsWith(input)) ?? "")
+      : "";
+  const ghost = suggestion.slice(input.length);
+  const { setTitle } = desktop;
+  const user = session.root ? "root" : "bharani";
+  useEffect(
+    () => setTitle(win.id, `${user}@kali: ${promptPath(cwd)}`),
+    [setTitle, win.id, user, cwd]
+  );
   const [entries, setEntries] = useState<Entry[]>(() => [
     {
       kind: "output",
@@ -217,6 +328,12 @@ export default function Terminal({ win, active }: AppProps) {
       case "resetConfig":
         resetConfig();
         break;
+      case "undercover":
+        toggleUndercover();
+        break;
+      case "notify":
+        notify(effect.title, effect.body);
+        break;
       case "program":
         setProgram(effect.program);
         break;
@@ -233,11 +350,18 @@ export default function Terminal({ win, active }: AppProps) {
     if (running) return;
     const command = text.trim().replace(/!!/g, () => history.at(-1) ?? "!!");
     const nextHistory =
-      command && command !== history.at(-1) ? [...history, command] : history;
+      command && command !== history.at(-1)
+        ? [...history, command].slice(-MAX_HISTORY)
+        : history;
+    try {
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(nextHistory));
+    } catch {
+      // History then lasts for this visit only.
+    }
     const controller = new AbortController();
     setEntries(current => [
       ...current.slice(-MAX_ENTRIES),
-      { kind: "input", cwd, text: command, ok },
+      { kind: "input", cwd, text: command, ok, root: session.root },
     ]);
     setHistory(nextHistory);
     setRecall(null);
@@ -259,6 +383,22 @@ export default function Terminal({ win, active }: AppProps) {
     }
   };
 
+  const togglePrompt = () =>
+    setConfig({ prompt: config.prompt === "kali" ? "oneline" : "kali" });
+  const zoom = (step: number) =>
+    setConfig({ termSize: Math.max(11, Math.min(22, config.termSize + step)) });
+  const paste = async () => {
+    try {
+      const text = (await navigator.clipboard.readText()).replace(/\n/g, " ");
+      type(
+        input.slice(0, caret) + text + input.slice(caret),
+        caret + text.length
+      );
+    } catch {
+      notify("Paste is blocked", "Press Ctrl+V in the terminal instead.");
+    }
+  };
+
   const onKeyDown = (event: React.KeyboardEvent) => {
     const key = event.key.toLowerCase();
     if (event.ctrlKey && key === "c") {
@@ -270,7 +410,7 @@ export default function Terminal({ win, active }: AppProps) {
       } else {
         setEntries([
           ...entries,
-          { kind: "input", cwd, text: `${input}^C`, ok },
+          { kind: "input", cwd, text: `${input}^C`, ok, root: session.root },
         ]);
         type("");
       }
@@ -286,7 +426,7 @@ export default function Terminal({ win, active }: AppProps) {
       if (result.options.length) {
         setEntries([
           ...entries,
-          { kind: "input", cwd, text: input, ok },
+          { kind: "input", cwd, text: input, ok, root: session.root },
           { kind: "output", lines: [[result.options.join("  ")]] },
         ]);
       }
@@ -297,6 +437,17 @@ export default function Terminal({ win, active }: AppProps) {
       const to = Math.max(0, from + (event.key === "ArrowUp" ? -1 : 1));
       setRecall(to >= history.length ? null : to);
       type(history[to] ?? "");
+    } else if (
+      ghost &&
+      (event.key === "ArrowRight" ||
+        event.key === "End" ||
+        (event.ctrlKey && key === "e"))
+    ) {
+      event.preventDefault();
+      type(suggestion);
+    } else if (event.ctrlKey && key === "p") {
+      event.preventDefault();
+      togglePrompt();
     } else if (event.ctrlKey && !event.altKey && "adekluw".includes(key)) {
       event.preventDefault();
       const before = input.slice(0, caret);
@@ -327,7 +478,62 @@ export default function Terminal({ win, active }: AppProps) {
   }
   return (
     <div className="terminal">
+      <MenuBar
+        menus={[
+          [
+            "File",
+            [
+              {
+                label: "New window",
+                run: () => openApp("terminal", { fresh: true, target: cwd }),
+              },
+              {
+                label: "Open folder",
+                run: () => openApp("files", { target: cwd }),
+              },
+              "separator",
+              { label: "Close window", run: () => closeWindow(win.id) },
+            ],
+          ],
+          [
+            "Edit",
+            [
+              {
+                label: "Copy selection",
+                run: () =>
+                  void navigator.clipboard
+                    .writeText(selection.current)
+                    .catch(() => notify("Copy is blocked by this browser")),
+              },
+              { label: "Paste", run: () => void paste() },
+              "separator",
+              { label: "Clear screen", run: () => setEntries([]) },
+              {
+                label: "Forget history",
+                run: () => {
+                  setHistory([]);
+                  localStorage.removeItem(HISTORY_KEY);
+                },
+              },
+            ],
+          ],
+          [
+            "View",
+            [
+              { label: "One or two-line prompt", run: togglePrompt },
+              { label: "Zoom in", run: () => zoom(1) },
+              { label: "Zoom out", run: () => zoom(-1) },
+              "separator",
+              { label: "Preferences", run: () => openApp("settings") },
+            ],
+          ],
+          ["Help", [{ label: "Commands", run: () => void execute("help") }]],
+        ]}
+      />
       <div
+        onPointerUp={() => {
+          selection.current = window.getSelection()?.toString() ?? "";
+        }}
         className="terminal-screen"
         ref={screen}
         onClick={() => {
@@ -340,7 +546,7 @@ export default function Terminal({ win, active }: AppProps) {
           {entries.map((entry, index) =>
             entry.kind === "input" ? (
               <div key={index}>
-                <Prompt cwd={entry.cwd} ok={entry.ok} />
+                <Prompt cwd={entry.cwd} ok={entry.ok} root={entry.root} />
                 {entry.text}
               </div>
             ) : (
@@ -353,12 +559,12 @@ export default function Terminal({ win, active }: AppProps) {
           )}
         </div>
         <label className="terminal-input">
-          {!running && <Prompt cwd={cwd} ok={ok} />}
-          <span className="terminal-typed" aria-hidden="true">
-            {input.slice(0, caret)}
-            <i>{input[caret]}</i>
-            {input.slice(caret + 1)}
-          </span>
+          {!running && <Prompt cwd={cwd} ok={ok} root={session.root} />}
+          <Typed
+            parts={highlight(input, name => isCommand(name, known))}
+            caret={caret}
+            ghost={ghost}
+          />
           <input
             ref={field}
             aria-label="Terminal command"
