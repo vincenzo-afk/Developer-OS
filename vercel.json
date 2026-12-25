@@ -4,17 +4,9 @@
   "buildCommand": "pnpm build",
   "outputDirectory": "dist/public",
   "routes": [
-    {
-      "src": "/api$",
-      "dest": "/api/index.ts"
-    },
-    {
-      "src": "/api/(.*)",
-      "dest": "/api/[...path].ts"
-    },
-    {
-      "src": "/(.*)",
-      "dest": "/index.html"
-    }
+    { "src": "/api$", "dest": "/api/index.ts" },
+    { "src": "/api/(.*)", "dest": "/api/[...path].ts" },
+    { "handle": "filesystem" },
+    { "src": "/(.*)", "dest": "/index.html" }
   ]
 }

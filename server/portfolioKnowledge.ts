@@ -1,4 +1,4 @@
-import { achievements, profile, repos, skills, socials } from "../client/src/lib/portfolioData";
+import { achievements, identity, missions, profile, repos, skills, socials, statusLabel, syncedAt } from "../client/src/data/portfolio.js";
 
 export type PortfolioMatch = {
   title: string;
@@ -12,7 +12,7 @@ const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, 
 const tokens = (value: string) => normalize(value).split(" ").filter((token) => token.length > 2 && !new Set(["about", "with", "what", "which", "tell", "have", "that", "this", "from", "bharani", "vincenzo"]).has(token));
 
 export function buildPortfolioContext() {
-  const projectRows = repos.map((repo) => `- ${repo.name}: ${repo.description} Language: ${repo.language}. Status: ${repo.status}.${repo.homepage ? ` Demo: ${repo.homepage}` : ""}`).join("\n");
+  const projectRows = repos.map((repo) => `- ${repo.name}: ${repo.description} Language: ${repo.language}. Status: ${statusLabel[repo.status]}.${repo.homepage ? ` Demo: ${repo.homepage}` : ""}`).join("\n");
   const socialRows = socials.map(([network, handle, url]) => `- ${network}: ${handle} (${url})`).join("\n");
   const skillRows = Object.entries(skills).map(([group, values]) => `- ${group}: ${values.join(", ")}`).join("\n");
   const achievementRows = achievements.map(([event, project, status, description]) => `- ${event} | ${project} | ${status}: ${description}`).join("\n");
@@ -23,8 +23,10 @@ export function buildPortfolioContext() {
     `Base profile location: ${profile.location}; profile timezone: ${profile.timezone}.`,
     `Education: ${profile.education}.`,
     `Bio: ${profile.bio}`,
-    `Current builds: ${profile.currentBuilds.join(", ")}.`,
-    `Learning: ${profile.learning.join(", ")}.`,
+    `Currently building: ${identity.currently.building}. Researching: ${identity.currently.researching}. Next: ${identity.currently.next}.`,
+    `Learning: ${identity.loadout.learning.join(", ")}.`,
+    `GitHub data last synced: ${syncedAt}.`,
+    "\nMissions:\n" + missions.map((mission) => `- ${mission.name} (${mission.status}, ${mission.progress}%): ${mission.objective}`).join("\n"),
     `Portfolio: ${profile.portfolio}; GitHub: ${profile.github}; Contact: ${profile.email}.`,
     "\nProjects:\n" + projectRows,
     "\nSkills:\n" + skillRows,
@@ -41,7 +43,7 @@ export function findPortfolioMatches(question: string, limit = 4): PortfolioMatc
     const haystack = normalize(`${repo.name} ${repo.description} ${repo.language} ${repo.category} ${repo.status}`);
     const haystackTokens = new Set(tokens(haystack));
     const score = query.reduce((total, token) => total + (haystackTokens.has(token) ? (tokens(repo.name).includes(token) ? 4 : 1) : 0), 0);
-    if (score > 0) matches.push({ title: repo.name, body: `${repo.description} (${repo.language}; ${repo.status})`, url: repo.homepage, score });
+    if (score > 0) matches.push({ title: repo.name, body: `${repo.description} (${repo.language}; ${statusLabel[repo.status]})`, url: repo.homepage, score });
   }
 
   for (const [network, handle, url] of socials) {
@@ -51,7 +53,7 @@ export function findPortfolioMatches(question: string, limit = 4): PortfolioMatc
   }
 
   if (/(who|about|bharani|vincenzo|education|location|email|contact|skills|stack)/i.test(question)) {
-    matches.push({ title: profile.name, body: `${profile.role}. ${profile.education}. ${profile.bio}`, url: profile.portfolio, score: 2 });
+    matches.push({ title: profile.name, body: `${profile.role}. ${profile.education}. ${profile.bio} Contact: ${profile.email}.`, url: profile.portfolio, score: 2 });
   }
 
   return matches.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title)).slice(0, limit);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { formatContactMessage } from "./contactUtils";
-import { localPortfolioAnswer } from "./portfolioKnowledge";
+import { formatContactMessage } from "./contactUtils.js";
+import { localPortfolioAnswer } from "./portfolioKnowledge.js";
 
 describe("grounded portfolio assistant fallback", () => {
   it("refuses to invent details that are absent from the verified portfolio record", () => {

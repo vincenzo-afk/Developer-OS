@@ -1,17 +1,19 @@
-import type { PortfolioRepo } from "./portfolioData";
+import type { PortfolioRepo } from "@/data/portfolio";
 
-export type ExplorerSort = "name" | "language" | "status";
+export type ExplorerSort = "name" | "recent" | "stars" | "language" | "status";
 export type ProjectWorkspace = { pinnedNames: string[]; recentNames: string[] };
 
 const WORKSPACE_KEY = "developer-os-project-workspace-v1";
 const MAX_WORKSPACE_ITEMS = 12;
 
-const statusRank: Record<PortfolioRepo["status"], number> = { live: 0, building: 1, prototype: 2, fork: 3 };
+const statusRank: Record<PortfolioRepo["status"], number> = { live: 0, building: 1, source: 2, fork: 3 };
 
 export function sortExplorerItems(items: PortfolioRepo[], sort: ExplorerSort) {
   return [...items].sort((left, right) => {
     if (sort === "language") return left.language.localeCompare(right.language) || left.name.localeCompare(right.name);
     if (sort === "status") return statusRank[left.status] - statusRank[right.status] || left.name.localeCompare(right.name);
+    if (sort === "stars") return right.stars - left.stars || left.name.localeCompare(right.name);
+    if (sort === "recent") return (right.pushedAt ?? "").localeCompare(left.pushedAt ?? "") || left.name.localeCompare(right.name);
     return left.name.localeCompare(right.name);
   });
 }

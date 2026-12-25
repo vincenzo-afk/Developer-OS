@@ -1,17 +1,29 @@
-# Vercel deployment notes
+# Deploying to Vercel
 
-This project is configured for a **Vite static frontend** plus **Express-backed Vercel Functions** under `/api`. The `api/index.ts` and `api/[...path].ts` entries export the shared Express application without calling `listen()`, so Vercel can invoke them as serverless functions while the local development server continues to run normally.
+Import the repository into Vercel. `vercel.json` already sets the build command, the output folder and the routes. The desktop is served as static files, and `/api` runs as Vercel Functions from `api/`.
 
-> Do not commit `.env`, `.env.local`, or any secret values. Add secrets only in **Vercel Project Settings → Environment Variables**, scoped to Production and Preview as appropriate.
+## Environment variables
 
-| Variable | Required for | Notes |
-|---|---|---|
-| `TINYFISH_API_KEY` | Cited live web-search results | Server-only. The app falls back to public GitHub and the verified local dossier if unavailable. |
-| `RESEND_API_KEY` | Contact form | Server-only. |
-| `RESEND_FROM_EMAIL` | Contact form | Must use a verified Resend sender domain; a Gmail sender is not valid. |
-| `RESEND_TO_EMAIL` | Contact form delivery | Developer inbox address. |
-| `DATABASE_URL` | Database-backed platform features | Server-only, use the Vercel environment value appropriate for the deployed database. |
-| `JWT_SECRET` | Authentication/session support | Generate a strong production-only value. |
-| `OAUTH_SERVER_URL`, `VITE_OAUTH_PORTAL_URL`, `VITE_APP_ID` | Manus OAuth integration | Add only if the OAuth callback is intended to work on the Vercel domain. |
+All of them are optional. Set them in **Project Settings → Environment Variables**, and never commit them.
 
-The current Manus built-in LLM variables (`BUILT_IN_FORGE_API_URL` and `BUILT_IN_FORGE_API_KEY`) are platform-managed and should **not** be copied from this environment. On Vercel, configure an independent LLM provider before expecting generative Assistant answers; the application continues to provide verified local answers and cited retrieval fallbacks when an LLM response is unavailable.
+| Variable                                                                         | Enables                                                                                                |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `RESEND_TO_EMAIL`                         | The contact form. The sender must be on a domain verified in Resend, so a Gmail address will not work. |
+| `TINYFISH_API_KEY`                                                               | Cited web results in the assistant                                                                     |
+| `BUILT_IN_FORGE_API_URL`, `BUILT_IN_FORGE_API_KEY`                               | Generated assistant answers, from an endpoint that serves `/v1/chat/completions`                       |
+| `VITE_ANALYTICS_ENDPOINT`, `VITE_ANALYTICS_WEBSITE_ID`                           | Umami analytics                                                                                        |
+| `DATABASE_URL`, `JWT_SECRET`, `OAUTH_SERVER_URL`, `VITE_APP_ID`, `OWNER_OPEN_ID` | Owner sign-in through Manus OAuth. No desktop feature uses it.                                         |
+
+Without a model key, the assistant answers from the portfolio record and public GitHub data. Without Resend, the contact form reports that delivery is not configured and shows the email address.
+
+## Check a deployment
+
+Replace the host with your own:
+
+```bash
+# HTML here means static files are not being served and the page will be blank.
+curl -sI "https://YOUR-SITE/favicon.svg" | grep -i content-type   # image/svg+xml
+curl -s  "https://YOUR-SITE/api/trpc/auth.me"                      # JSON, not an error page
+```
+
+In `vercel.json`, `{ "handle": "filesystem" }` must stay above the catch-all route. Without it, Vercel answers requests for scripts and styles with `index.html`, and the desktop never starts.

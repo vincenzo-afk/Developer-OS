@@ -6,9 +6,9 @@ const mocks = vi.hoisted(() => ({
   fetchTinyFishSources: vi.fn(),
 }));
 
-vi.mock("./_core/llm", () => ({ invokeLLM: mocks.invokeLLM }));
-vi.mock("./assistantRetrieval", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./assistantRetrieval")>();
+vi.mock("./_core/llm.js", () => ({ invokeLLM: mocks.invokeLLM }));
+vi.mock("./assistantRetrieval.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./assistantRetrieval.js")>();
   return {
     ...actual,
     fetchGitHubSources: mocks.fetchGitHubSources,
@@ -16,7 +16,7 @@ vi.mock("./assistantRetrieval", async (importOriginal) => {
   };
 });
 
-import { appRouter } from "./routers";
+import { appRouter } from "./routers.js";
 
 describe("assistant.chat degraded retrieval response", () => {
   it("preserves GitHub and web evidence when the generative model fails", async () => {

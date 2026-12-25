@@ -1,0 +1,164 @@
+// Regenerates client/src/data/snapshot.generated.ts from public GitHub data.
+//
+//   pnpm sync:profile
+//
+// Sources: the GitHub REST API (user + every public repository) and the
+// hand-maintained identity files in vincenzo-afk/vincenzo-afk/data.
+// Set GITHUB_TOKEN to raise the API rate limit. Nothing here needs a token.
+
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const USER = "vincenzo-afk";
+const OUTPUT = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../client/src/data/snapshot.generated.ts"
+);
+// Demos that exist but are missing or outdated in the repository settings.
+const DEMO_OVERRIDES = {
+  "SocialGuard-RL": "https://huggingface.co/spaces/bk2007/SocialGuard-RL",
+  "ATTENDENCE-HUB": "https://attendencehub.vercel.app/login",
+  SlideForge: "https://slide-forge-nu.vercel.app",
+};
+const RAW = `https://raw.githubusercontent.com/${USER}/${USER}/HEAD/data`;
+
+async function getJson(url) {
+  const headers = {
+    Accept: "application/json",
+    "User-Agent": "profile-sync-script",
+  };
+  if (process.env.GITHUB_TOKEN && url.startsWith("https://api.github.com/")) {
+    headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+  }
+  const response = await fetch(url, {
+    headers,
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!response.ok) throw new Error(`${url} answered ${response.status}`);
+  return response.json();
+}
+
+async function getAllRepos() {
+  const all = [];
+  for (let page = 1; ; page += 1) {
+    const batch = await getJson(
+      `https://api.github.com/users/${USER}/repos?per_page=100&sort=full_name&page=${page}`
+    );
+    all.push(...batch);
+    if (batch.length < 100) return all;
+  }
+}
+
+const [user, rawRepos, identity, missionFile, achievementFile] =
+  await Promise.all([
+    getJson(`https://api.github.com/users/${USER}`),
+    getAllRepos(),
+    getJson(`${RAW}/profile.json`),
+    getJson(`${RAW}/projects.json`),
+    getJson(`${RAW}/achievements.json`),
+  ]);
+
+// A demo is only published as live if it does not answer with a client error.
+// Timeouts are kept: free-tier hosts can take longer than this to wake up.
+async function demoFor(repo) {
+  const url = DEMO_OVERRIDES[repo.name] ?? repo.homepage ?? "";
+  if (!/^https?:\/\//.test(url) || url.startsWith(repo.html_url)) return "";
+  if (new URL(url).pathname.endsWith("/mcp")) return ""; // an API endpoint, not a page
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+    if (response.status >= 400 && response.status < 500) {
+      console.warn(`dropped demo ${repo.name}: ${response.status} ${url}`);
+      return "";
+    }
+  } catch {
+    console.warn(`kept unverified demo ${repo.name}: ${url}`);
+  }
+  return url;
+}
+
+const demos = new Map(
+  await Promise.all(
+    rawRepos.map(async repo => [
+      repo.name,
+      repo.fork ? "" : await demoFor(repo),
+    ])
+  )
+);
+
+const clean = value => (value ?? "").replace(/\s+/g, " ").trim();
+const day = value => value.slice(0, 10);
+
+const repos = rawRepos
+  .map(repo => ({
+    name: repo.name,
+    description: clean(repo.description),
+    language: repo.language ?? "",
+    stars: repo.stargazers_count,
+    forks: repo.forks_count,
+    fork: repo.fork,
+    archived: repo.archived,
+    homepage: demos.get(repo.name),
+    topics: repo.topics ?? [],
+    createdAt: day(repo.created_at),
+    pushedAt: day(repo.pushed_at),
+  }))
+  .sort((a, b) => a.name.localeCompare(b.name, "en"));
+
+const stars = repos.reduce((sum, repo) => sum + repo.stars, 0);
+const freshest = repos
+  .filter(repo => !repo.fork && repo.name !== USER)
+  .sort((a, b) => b.pushedAt.localeCompare(a.pushedAt))
+  .slice(0, 3)
+  .map(repo => repo.name)
+  .join(", ");
+const created = new Date(user.created_at).toLocaleDateString("en", {
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+const fill = text =>
+  text
+    .replaceAll("{{created}}", created)
+    .replaceAll("{{repos}}", String(repos.length))
+    .replaceAll("{{stars}}", stars.toLocaleString("en"))
+    .replaceAll("{{fresh3}}", freshest);
+
+const snapshot = {
+  syncedAt: day(new Date().toISOString()),
+  user: {
+    followers: user.followers,
+    following: user.following,
+    publicRepos: user.public_repos,
+    createdAt: day(user.created_at),
+    hireable: Boolean(user.hireable),
+  },
+  identity: {
+    philosophy: identity.profile.philosophy,
+    objective: identity.player.objective,
+    currently: identity.currently,
+    research: identity.research,
+    quests: identity.quests,
+    experiment: identity.experiment_of_the_week,
+    loadout: identity.loadout,
+    lore: identity.lore.map(item => ({ ...item, text: fill(item.text) })),
+  },
+  missions: missionFile.missions.map(mission => ({
+    ...mission,
+    repo: mission.repo.replace(`${USER}/`, ""),
+  })),
+  milestones: achievementFile.rules,
+  repos,
+};
+
+await writeFile(
+  OUTPUT,
+  `// Generated by scripts/sync-profile.mjs. Do not edit by hand: run \`pnpm sync:profile\`.
+import type { ProfileSnapshot } from "./types";
+
+export const snapshot: ProfileSnapshot = ${JSON.stringify(snapshot, null, 2)};
+`
+);
+console.log(
+  `${repos.length} repositories, ${stars} stars, ${snapshot.missions.length} missions -> ${path.relative(process.cwd(), OUTPUT)}`
+);
