@@ -211,6 +211,16 @@ blockquote {
 .t-dim {
   opacity: 0.72;
 }
+.t-operator {
+  color: var(--term-blue);
+  font-weight: 700;
+}
+.t-unknown {
+  text-decoration: underline;
+}
+.t-ghost {
+  opacity: 0.6;
+}
 .t-bold {
   font-weight: 700;
 }
@@ -1055,6 +1065,11 @@ td:last-child {
 .web-reader a {
   color: var(--accent);
   text-decoration: underline;
+}
+.file-error {
+  margin: 0;
+  padding: 0.5rem 0.8rem;
+  border-bottom: 1px solid var(--line);
 }
 .file-task {
   display: flex;

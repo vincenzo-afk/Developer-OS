@@ -168,6 +168,25 @@ describe("shell language", () => {
     expect(result.ok).toBe(false);
   });
 
+  it("becomes root and comes back", async () => {
+    const session = newSession();
+    const go = (line: string) => output(line, { session });
+    expect((await run("su")).ok).toBe(false);
+    await go("sudo su");
+    expect(await go("whoami; echo $USER")).toBe("root\nroot");
+    expect((await run("exit", { session })).effects).toEqual([]);
+    expect(await go("echo $USER")).toBe("bharani");
+    expect((await run("exit", { session })).effects).toEqual([
+      { type: "exit" },
+    ]);
+  });
+
+  it("suggests a command for a typo", async () => {
+    expect(await output("gerp x")).toContain("did you mean");
+    expect(await output("cowsay x")).toContain("sudo apt install cowsay");
+    expect(await output("zzzzqq")).toBe("zzzzqq: command not found");
+  });
+
   it("lists and closes real windows", async () => {
     const processes = createProcessTable(0)(
       [{ id: "files-1", app: "files" }],

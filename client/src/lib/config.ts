@@ -100,6 +100,7 @@ export const schema = {
   windowBlur: toggle("Blur behind translucent windows", true),
   windowShadow: toggle("Drop shadow", true),
   edgeSnap: toggle("Snap at screen edges", true),
+  menuBars: toggle("Show menu bars", true),
 
   workspaces: range("Workspaces", 4, 1, 6, 1, ""),
   desktopIcons: toggle("Show icons", true),
@@ -201,6 +202,7 @@ export const sections: { id: string; label: string; keys: ConfigKey[] }[] = [
       "windowBlur",
       "windowShadow",
       "edgeSnap",
+      "menuBars",
     ],
   },
   {
@@ -414,6 +416,24 @@ export function setConfig(changes: Partial<Config>) {
 export const resetConfig = () => setConfig(defaults);
 export const applyPreset = (id: string) =>
   setConfig({ ...defaults, ...presets[id].config });
+
+const BACKUP_KEY = "developer-os-before-undercover";
+
+/** Switches to the office look and back, keeping the settings used before. */
+export function toggleUndercover() {
+  const active = getConfig().theme === "undercover";
+  try {
+    if (active) {
+      const saved = window.localStorage.getItem(BACKUP_KEY);
+      setConfig(saved ? sanitizeConfig(JSON.parse(saved)) : defaults);
+      return;
+    }
+    window.localStorage.setItem(BACKUP_KEY, JSON.stringify(getConfig()));
+  } catch {
+    if (active) return resetConfig();
+  }
+  setConfig(presets.undercover.config);
+}
 
 function subscribe(listener: () => void) {
   listeners.add(listener);

@@ -23,6 +23,7 @@ type Props = {
   active: boolean;
   hidden: boolean;
   full: boolean;
+  title: string;
   config: Config;
   area: Rect;
   onFocus: () => void;
@@ -82,7 +83,8 @@ function track(
 
 export function WindowFrame(props: Props) {
   const { win, active, hidden, full, config, area } = props;
-  const { title, view: View } = apps[win.app];
+  const { view: View } = apps[win.app];
+  const { title } = props;
   const zone = useRef<SnapZone | null>(null);
   const titleId = `${win.id}-title`;
 

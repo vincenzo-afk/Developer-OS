@@ -45,18 +45,29 @@ import {
 } from "@/lib/vfs";
 import { useDesktop } from "@/desktop/context";
 import type { AppProps } from "@/desktop/registry";
-import { PopupMenu, StatusTag, type MenuState } from "@/desktop/ui";
+import {
+  deleteFromTrash,
+  emptyTrash,
+  moveToTrash,
+  restoreFromTrash,
+  TRASH,
+} from "@/lib/trash";
+import { MenuBar, PopupMenu, StatusTag, type MenuState } from "@/desktop/ui";
 
 const PINNED = "pinned:";
 const RECENT = "recent:";
 const PROJECTS = `${HOME}/projects`;
 const places: [string, string][] = [
   [HOME, "Home"],
+  [`${HOME}/Desktop`, "Desktop"],
+  [`${HOME}/Documents`, "Documents"],
+  [`${HOME}/Downloads`, "Downloads"],
   [PROJECTS, "Projects"],
   [`${HOME}/missions`, "Missions"],
   [`${HOME}/research`, "Research"],
   [`${HOME}/skills`, "Skills"],
   [`${HOME}/achievements`, "Achievements"],
+  [TRASH, "Trash"],
   ["/", "File system"],
 ];
 const names = repos.map(repo => repo.name);
@@ -87,7 +98,8 @@ function projectItems(list: string[]): Item[] {
 }
 
 export default function Files({ win }: AppProps) {
-  const { openUrl, openApp } = useDesktop();
+  const { openUrl, openApp, setTitle } = useDesktop();
+  const [hidden, setHidden] = useState(false);
   const [trail, setTrail] = useState([HOME]);
   const [selected, setSelected] = useState("");
   const [query, setQuery] = useState("");
@@ -136,7 +148,7 @@ export default function Files({ win }: AppProps) {
         name,
         path: `${path === "/" ? "" : path}/${name}`,
         node: child,
-      })).filter(item => !item.name.startsWith("."));
+      })).filter(item => hidden || !item.name.startsWith("."));
       if (path === PROJECTS) {
         const order = sortExplorerItems(repos, sort).map(repo => repo.name);
         list.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
@@ -148,7 +160,7 @@ export default function Files({ win }: AppProps) {
         .toLowerCase()
         .includes(needle)
     );
-  }, [path, query, sort, workspace, revision]);
+  }, [path, query, sort, workspace, revision, hidden]);
 
   // Looked up again so that edits made elsewhere show here.
   const readingNode = reading && lookup(reading.path);
@@ -157,6 +169,35 @@ export default function Files({ win }: AppProps) {
   const virtual = path === PINNED || path === RECENT;
 
   const writable = !virtual && canWrite(joinPath(path, "file"));
+  const inTrash = path === TRASH;
+  const placeName =
+    places.find(([place]) => place === path)?.[1] ??
+    (path === PINNED
+      ? "Pinned"
+      : path === RECENT
+        ? "Recent"
+        : path.slice(path.lastIndexOf("/") + 1));
+  useEffect(
+    () => setTitle(win.id, `${placeName} - File Manager`),
+    [setTitle, win.id, placeName]
+  );
+  /** Runs a file change and shows the reason if it fails. */
+  const attempt = (change: () => void) => {
+    try {
+      change();
+      setError("");
+      return true;
+    } catch (problem) {
+      if (!(problem instanceof VfsError)) throw problem;
+      setError(problem.message);
+      return false;
+    }
+  };
+  const discard = (item: Item) => {
+    if (item.path.startsWith(`${TRASH}/`)) {
+      ask({ kind: "delete", value: "", item });
+    } else if (attempt(() => moveToTrash(item.path))) setSelected("");
+  };
   const ask = (next: Task) => {
     setError("");
     setTask(next);
@@ -166,9 +207,10 @@ export default function Files({ win }: AppProps) {
   const finishTask = () => {
     if (!task) return;
     const name = task.value.trim();
-    try {
+    const done = attempt(() => {
       if (task.kind === "delete") {
-        removePath(task.item.path);
+        if (inTrash) deleteFromTrash(task.item.name);
+        else removePath(task.item.path);
         setSelected("");
       } else {
         if (!name || name.includes("/") || name === "." || name === "..") {
@@ -181,12 +223,8 @@ export default function Files({ win }: AppProps) {
         else movePath(task.item.path, target);
         setSelected(name);
       }
-      setTask(null);
-      setError("");
-    } catch (problem) {
-      if (!(problem instanceof VfsError)) throw problem;
-      setError(problem.message);
-    }
+    });
+    if (done) setTask(null);
   };
   const showMenu = (event: React.MouseEvent, item?: Item) => {
     event.preventDefault();
@@ -198,6 +236,12 @@ export default function Files({ win }: AppProps) {
       if (item.node.type === "file") {
         items.push({ label: "Edit", run: () => edit(item) });
       }
+      if (inTrash) {
+        items.push({
+          label: "Restore",
+          run: () => attempt(() => restoreFromTrash(item.name)),
+        });
+      }
       if (canWrite(item.path)) {
         items.push(
           "separator",
@@ -206,9 +250,9 @@ export default function Files({ win }: AppProps) {
             run: () => ask({ kind: "rename", value: item.name, item }),
           },
           {
-            label: "Delete",
+            label: inTrash ? "Delete" : "Move to Trash",
             danger: true,
-            run: () => ask({ kind: "delete", value: "", item }),
+            run: () => discard(item),
           }
         );
       }
@@ -270,6 +314,68 @@ export default function Files({ win }: AppProps) {
         </button>
       </aside>
       <div className="files-main">
+        <MenuBar
+          menus={[
+            [
+              "File",
+              [
+                {
+                  label: "New folder",
+                  disabled: !writable,
+                  run: () => ask({ kind: "folder", value: "" }),
+                },
+                {
+                  label: "New file",
+                  disabled: !writable,
+                  run: () => ask({ kind: "file", value: "" }),
+                },
+                "separator",
+                {
+                  label: "Open terminal here",
+                  disabled: virtual,
+                  run: () => openApp("terminal", { fresh: true, target: path }),
+                },
+              ],
+            ],
+            [
+              "Edit",
+              [
+                {
+                  label: "Rename",
+                  disabled: !current || !canWrite(current.path),
+                  run: () =>
+                    current &&
+                    ask({ kind: "rename", value: current.name, item: current }),
+                },
+                {
+                  label: inTrash ? "Delete" : "Move to Trash",
+                  disabled: !current || !canWrite(current.path),
+                  run: () => current && discard(current),
+                },
+              ],
+            ],
+            [
+              "View",
+              [
+                {
+                  label: view === "grid" ? "View as list" : "View as icons",
+                  run: () => setView(view === "grid" ? "list" : "grid"),
+                },
+                {
+                  label: hidden ? "Hide hidden files" : "Show hidden files",
+                  run: () => setHidden(!hidden),
+                },
+              ],
+            ],
+            [
+              "Go",
+              places.map(([place, label]) => ({
+                label,
+                run: () => visit(place),
+              })),
+            ],
+          ]}
+        />
         <div className="toolbar">
           <button
             aria-label="Back"
@@ -379,8 +485,12 @@ export default function Files({ win }: AppProps) {
             >
               Cancel
             </button>
-            {error && <span role="alert">{error}</span>}
           </form>
+        )}
+        {error && (
+          <p className="file-error" role="alert">
+            {error}
+          </p>
         )}
         {readingNode?.type === "file" ? (
           <pre className="reader">{readingNode.content}</pre>
@@ -402,7 +512,7 @@ export default function Files({ win }: AppProps) {
                       if (event.key === "F2") {
                         ask({ kind: "rename", value: item.name, item });
                       } else if (event.key === "Delete") {
-                        ask({ kind: "delete", value: "", item });
+                        discard(item);
                       }
                     }}
                   >
@@ -493,6 +603,9 @@ export default function Files({ win }: AppProps) {
             {items.length} {items.length === 1 ? "item" : "items"}
             {writable ? "" : ", read-only"}
           </span>
+          {inTrash && items.length > 0 && (
+            <button onClick={() => attempt(emptyTrash)}>Empty Trash</button>
+          )}
           {reading && (
             <button onClick={() => edit(reading)}>
               <FilePenLine size={13} /> Edit

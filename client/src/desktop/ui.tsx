@@ -1,5 +1,14 @@
 // Small shared pieces: app icons, the brand mark, popup menus and tags.
-import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
+import { useConfig } from "@/lib/config";
 import { statusLabel, type RepoStatus } from "@/data/portfolio";
 import { apps, type AppId } from "./registry";
 
@@ -41,7 +50,13 @@ export function StatusTag({ status }: { status: RepoStatus }) {
 }
 
 export type MenuItem =
-  | { label: string; icon?: ReactNode; danger?: boolean; run: () => void }
+  | {
+      label: string;
+      icon?: ReactNode;
+      danger?: boolean;
+      disabled?: boolean;
+      run: () => void;
+    }
   | "separator";
 export type MenuState = { x: number; y: number; items: MenuItem[] };
 
@@ -61,7 +76,7 @@ export function PopupMenu({
     const { width, height } = element.getBoundingClientRect();
     element.style.left = `${Math.max(4, Math.min(menu.x, window.innerWidth - width - 4))}px`;
     element.style.top = `${Math.max(4, Math.min(menu.y, window.innerHeight - height - 4))}px`;
-    element.querySelector("button")?.focus();
+    element.querySelector<HTMLElement>("button:enabled")?.focus();
     const outside = (event: PointerEvent) => {
       if (!element.contains(event.target as Node)) onClose();
     };
@@ -76,7 +91,9 @@ export function PopupMenu({
     if (event.key === "Escape") onClose();
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     event.preventDefault();
-    const buttons = Array.from(ref.current?.querySelectorAll("button") ?? []);
+    const buttons = Array.from(
+      ref.current?.querySelectorAll<HTMLButtonElement>("button:enabled") ?? []
+    );
     const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
     const step = event.key === "ArrowDown" ? 1 : -1;
     buttons[(at + step + buttons.length) % buttons.length]?.focus();
@@ -97,6 +114,7 @@ export function PopupMenu({
           <button
             key={index}
             role="menuitem"
+            disabled={item.disabled}
             className={item.danger ? "danger" : undefined}
             onClick={() => {
               onClose();
@@ -108,6 +126,32 @@ export function PopupMenu({
           </button>
         )
       )}
+    </div>
+  );
+}
+
+/** The File, Edit, View row at the top of a window. */
+export function MenuBar({ menus }: { menus: [string, MenuItem[]][] }) {
+  const { menuBars } = useConfig();
+  const [open, setOpen] = useState<MenuState | null>(null);
+  const close = useCallback(() => setOpen(null), []);
+  if (!menuBars) return null;
+  return (
+    <div className="menu-bar">
+      {menus.map(([label, items]) => (
+        <button
+          key={label}
+          aria-haspopup="menu"
+          onClick={event => {
+            const box = event.currentTarget.getBoundingClientRect();
+            setOpen({ x: box.left, y: box.bottom, items });
+          }}
+        >
+          {label}
+        </button>
+      ))}
+      {open &&
+        createPortal(<PopupMenu menu={open} onClose={close} />, document.body)}
     </div>
   );
 }

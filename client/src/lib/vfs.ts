@@ -58,6 +58,17 @@ const slug = (text: string) =>
 const { currently, research, quests, loadout } = identity;
 
 const home = dir({
+  ".local": dir({
+    share: dir({ Trash: dir({ files: dir({}), info: dir({}) }) }),
+  }),
+  Desktop: dir({}),
+  Documents: dir({}),
+  Downloads: dir({}),
+  Music: dir({}),
+  Pictures: dir({}),
+  Public: dir({}),
+  Templates: dir({}),
+  Videos: dir({}),
   "about.md": file(
     `# ${profile.name}
 
@@ -183,6 +194,7 @@ const startedAt = Date.now();
 const cores = () => globalThis.navigator?.hardwareConcurrency || 1;
 
 export const root = dir({
+  boot: dir({}),
   dev: dir({ null: file("") }),
   etc: dir({
     "os-release": file(
@@ -203,6 +215,9 @@ SNAPSHOT="${syncedAt}"`
     ),
   }),
   home: dir({ bharani: home }),
+  media: dir({}),
+  mnt: dir({}),
+  opt: dir({}),
   proc: dir({
     cpuinfo: live(() =>
       Array.from(
@@ -215,6 +230,8 @@ SNAPSHOT="${syncedAt}"`
       () => `Developer OS on ${globalThis.navigator?.userAgent ?? "unknown"}`
     ),
   }),
+  root: dir({}),
+  srv: dir({}),
   tmp: dir({}),
   usr: dir({ bin: dir({}) }),
   var: dir({ log: dir({ "boot.log": file(bootLog.join("\n")) }) }),

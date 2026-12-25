@@ -5,18 +5,25 @@ import {
   useReducer,
   useRef,
   useState,
-  type CSSProperties,
   type MouseEvent,
 } from "react";
 import {
   AppWindow,
+  FilePlus2,
   FolderOpen,
+  FolderPlus,
   Image,
   Monitor,
   Settings,
   SquareTerminal,
 } from "lucide-react";
-import { setConfig, useConfig, schema, type Config } from "@/lib/config";
+import {
+  resetConfig,
+  setConfig,
+  useConfig,
+  schema,
+  type Config,
+} from "@/lib/config";
 import {
   CUSTOM_WALLPAPER_EVENT,
   restoreWallpaper,
@@ -26,7 +33,16 @@ import { useGitHub } from "@/lib/github";
 import { createProcessTable } from "@/lib/processes";
 import { playSound } from "@/lib/sound";
 import { readableOn, themes, type Theme } from "@/lib/themes";
-import { projectPath } from "@/lib/vfs";
+import { freeName } from "@/lib/trash";
+import {
+  joinPath,
+  makeDir,
+  projectPath,
+  resetFiles,
+  VfsError,
+  writeFile,
+} from "@/lib/vfs";
+import { notify } from "@/lib/notifications";
 import {
   focusedWindow,
   initialWm,
@@ -40,11 +56,19 @@ import {
 } from "@/lib/windowManager";
 import { Conky } from "./Conky";
 import { DesktopContext, type DesktopActions } from "./context";
-import { BootScreen, LoginScreen, PowerOff } from "./Greeter";
+import { DESKTOP_FOLDER, DesktopIcons } from "./DesktopIcons";
+import {
+  BootMenu,
+  BootScreen,
+  LoginScreen,
+  PowerOff,
+  type BootEntry,
+} from "./Greeter";
 import { Panel } from "./Panel";
-import { apps, desktopApps, isAppId, type AppId } from "./registry";
+import { apps, isAppId, type AppId } from "./registry";
 import { StartMenu } from "./StartMenu";
-import { AppIcon, PopupMenu, type MenuItem, type MenuState } from "./ui";
+import { Toasts } from "./Tray";
+import { PopupMenu, type MenuItem, type MenuState } from "./ui";
 import { Wallpaper } from "./Wallpaper";
 import { WindowFrame } from "./WindowFrame";
 
@@ -139,13 +163,18 @@ function useViewport() {
 }
 
 const BOOTED_KEY = "developer-os-booted";
+const RESTARTED_KEY = "developer-os-restarted";
 const params = new URLSearchParams(window.location.search);
 
-type Phase = "boot" | "login" | "desktop" | "off";
+type Phase = "grub" | "boot" | "login" | "desktop" | "off";
 
 function firstPhase(): Phase {
   if (params.has("desktop") || params.has("app")) return "desktop";
   try {
+    if (sessionStorage.getItem(RESTARTED_KEY)) {
+      sessionStorage.removeItem(RESTARTED_KEY);
+      return "grub";
+    }
     if (sessionStorage.getItem(BOOTED_KEY)) return "login";
   } catch {
     // Without storage the boot sequence simply plays again.
@@ -171,7 +200,7 @@ export function Desktop() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [popup, setPopup] = useState<MenuState | null>(null);
   const [preview, setPreview] = useState<SnapZone | null>(null);
-  const [selectedIcon, setSelectedIcon] = useState<AppId | null>(null);
+  const [titles, setTitles] = useState<Record<string, string>>({});
   const [custom, setCustom] = useState<CustomWallpaper | null>(null);
   const [startedAt] = useState(() => Date.now());
 
@@ -252,24 +281,41 @@ export function Desktop() {
     }
     try {
       sessionStorage.removeItem(BOOTED_KEY);
+      sessionStorage.setItem(RESTARTED_KEY, "1");
     } catch {
       // The reload below is still a restart.
     }
     window.location.assign(window.location.pathname);
   }, []);
-  const lock = useCallback(() => power("lock"), [power]);
+  const setTitle = useCallback<DesktopActions["setTitle"]>(
+    (id, title) =>
+      setTitles(current =>
+        current[id] === title ? current : { ...current, [id]: title }
+      ),
+    []
+  );
   const actions = useMemo<DesktopActions>(
     () => ({
       openApp,
       closeWindow,
       openUrl: url => openApp("browser", { target: url }),
       guardClose,
+      setTitle,
       power,
       processes,
       github,
       startedAt,
     }),
-    [openApp, closeWindow, guardClose, power, processes, github, startedAt]
+    [
+      openApp,
+      closeWindow,
+      guardClose,
+      setTitle,
+      power,
+      processes,
+      github,
+      startedAt,
+    ]
   );
 
   const enter = useCallback(() => {
@@ -284,6 +330,17 @@ export function Desktop() {
       // See firstPhase.
     }
     setPhase("login");
+  }, []);
+  const titleOf = (win: Win<AppId>) => titles[win.id] ?? apps[win.app].title;
+  const bootEntry = useCallback((entry: BootEntry) => {
+    if (entry === "settings") resetConfig();
+    if (entry === "files") {
+      resetFiles();
+      // Only a fresh page rebuilds the original tree.
+      window.location.reload();
+      return;
+    }
+    setPhase("boot");
   }, []);
   const closePopup = useCallback(() => setPopup(null), []);
 
@@ -309,6 +366,9 @@ export function Desktop() {
         if (event.key.toLowerCase() === "t") {
           event.preventDefault();
           openApp("terminal", { fresh: true });
+        } else if (event.key.toLowerCase() === "l") {
+          event.preventDefault();
+          power("lock");
         } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
           event.preventDefault();
           const step = event.key === "ArrowRight" ? 1 : -1;
@@ -328,7 +388,7 @@ export function Desktop() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [phase, openApp, wm, config.workspaces]);
+  }, [phase, openApp, power, wm, config.workspaces]);
 
   const accent = accentFor(config);
   const backdrop = (
@@ -377,6 +437,17 @@ export function Desktop() {
     });
   };
 
+  const create = (name: string) => {
+    const path = joinPath(DESKTOP_FOLDER, freeName(DESKTOP_FOLDER, name));
+    try {
+      if (name.includes(".")) writeFile(path, "");
+      else makeDir(path);
+    } catch (error) {
+      if (!(error instanceof VfsError)) throw error;
+      notify("Could not create it", error.message);
+    }
+  };
+
   const desktopMenu = (event: MouseEvent) => {
     event.preventDefault();
     const names = Object.keys(
@@ -396,6 +467,17 @@ export function Desktop() {
           label: "Open file manager",
           icon: <FolderOpen size={15} />,
           run: () => openApp("files"),
+        },
+        "separator",
+        {
+          label: "Create folder",
+          icon: <FolderPlus size={15} />,
+          run: () => create("New folder"),
+        },
+        {
+          label: "Create file",
+          icon: <FilePlus2 size={15} />,
+          run: () => create("New file.txt"),
         },
         "separator",
         {
@@ -424,6 +506,9 @@ export function Desktop() {
   };
 
   if (phase === "off") return <PowerOff onStart={() => power("restart")} />;
+  if (phase === "grub" && config.bootScreen) {
+    return <BootMenu onBoot={bootEntry} />;
+  }
   if (phase === "boot" && config.bootScreen && config.motion !== "off") {
     return <BootScreen onDone={finishBoot} />;
   }
@@ -438,9 +523,6 @@ export function Desktop() {
       <main
         className="desktop"
         hidden={phase !== "desktop"}
-        onPointerDown={event => {
-          if (event.target === event.currentTarget) setSelectedIcon(null);
-        }}
         onContextMenu={event => {
           if (event.target === event.currentTarget) desktopMenu(event);
         }}
@@ -449,33 +531,7 @@ export function Desktop() {
           Bharani Kumar S, developer portfolio desktop
         </h1>
         {config.desktopIcons && (
-          <ul
-            className="desktop-icons"
-            data-side={config.desktopIconSide}
-            style={
-              {
-                "--top": `${area.y}px`,
-                "--rows": `${area.h}px`,
-              } as CSSProperties
-            }
-          >
-            {desktopApps.map(id => (
-              <li key={id}>
-                <button
-                  className={selectedIcon === id ? "is-selected" : undefined}
-                  onClick={event => {
-                    setSelectedIcon(id);
-                    // Keyboard and touch have no double-click.
-                    if (event.detail === 0 || compact) openApp(id);
-                  }}
-                  onDoubleClick={() => !compact && openApp(id)}
-                >
-                  <AppIcon id={id} size={config.desktopIconSize} />
-                  <span>{apps[id].title}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          <DesktopIcons config={config} area={area} compact={compact} />
         )}
         {config.conky && viewport.w > 900 && (
           <Conky github={github} config={config} startedAt={startedAt} />
@@ -499,6 +555,7 @@ export function Desktop() {
             active={focused?.id === win.id}
             hidden={win.minimized || win.workspace !== wm.workspace}
             full={win.maximized || compact}
+            title={titleOf(win)}
             config={config}
             area={area}
             onFocus={() => dispatch({ type: "focus", id: win.id })}
@@ -540,8 +597,9 @@ export function Desktop() {
           }
           onTaskMenu={windowMenu}
           onWorkspace={workspace => dispatch({ type: "workspace", workspace })}
-          onLock={lock}
+          titleOf={titleOf}
         />
+        <Toasts />
         {popup && <PopupMenu menu={popup} onClose={closePopup} />}
       </main>
       {config.scanlines && <div className="scanlines" aria-hidden="true" />}
