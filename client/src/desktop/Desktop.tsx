@@ -23,6 +23,7 @@ import {
   type CustomWallpaper,
 } from "@/lib/customWallpaper";
 import { useGitHub } from "@/lib/github";
+import { createProcessTable } from "@/lib/processes";
 import { playSound } from "@/lib/sound";
 import { readableOn, themes, type Theme } from "@/lib/themes";
 import { projectPath } from "@/lib/vfs";
@@ -39,7 +40,7 @@ import {
 } from "@/lib/windowManager";
 import { Conky } from "./Conky";
 import { DesktopContext, type DesktopActions } from "./context";
-import { BootScreen, LoginScreen } from "./Greeter";
+import { BootScreen, LoginScreen, PowerOff } from "./Greeter";
 import { Panel } from "./Panel";
 import { apps, desktopApps, isAppId, type AppId } from "./registry";
 import { StartMenu } from "./StartMenu";
@@ -140,7 +141,9 @@ function useViewport() {
 const BOOTED_KEY = "developer-os-booted";
 const params = new URLSearchParams(window.location.search);
 
-function firstPhase(): "boot" | "login" | "desktop" {
+type Phase = "boot" | "login" | "desktop" | "off";
+
+function firstPhase(): Phase {
   if (params.has("desktop") || params.has("app")) return "desktop";
   try {
     if (sessionStorage.getItem(BOOTED_KEY)) return "login";
@@ -211,19 +214,62 @@ export function Desktop() {
       ...options,
     });
   }, []);
-  const closeWindow = useCallback((id: string) => {
+  const guards = useRef(new Map<string, () => boolean>());
+  const guardClose = useCallback<DesktopActions["guardClose"]>((id, guard) => {
+    if (guard) guards.current.set(id, guard);
+    else guards.current.delete(id);
+  }, []);
+  const closeWindow = useCallback((id: string, force = false) => {
+    if (!force && guards.current.get(id)?.() === false) return;
     playSound("close");
     dispatch({ type: "close", id });
   }, []);
+  const [listProcesses] = useState(() => createProcessTable(startedAt));
+  const processes = useMemo(
+    () =>
+      listProcesses(wm.windows, app =>
+        isAppId(app) ? apps[app].command : app
+      ),
+    [listProcesses, wm.windows]
+  );
+  const power = useCallback<DesktopActions["power"]>(action => {
+    setMenuOpen(false);
+    if (action !== "lock") {
+      // Ask about unsaved work before everything closes.
+      const blocked = Array.from(guards.current.values()).some(ask => !ask());
+      if (blocked) return;
+    }
+    if (action === "lock" || action === "logout") {
+      setLocked(action === "lock");
+      setPhase("login");
+      if (action === "logout") dispatch({ type: "closeAll" });
+      return;
+    }
+    if (action === "off") {
+      dispatch({ type: "closeAll" });
+      setPhase("off");
+      return;
+    }
+    try {
+      sessionStorage.removeItem(BOOTED_KEY);
+    } catch {
+      // The reload below is still a restart.
+    }
+    window.location.assign(window.location.pathname);
+  }, []);
+  const lock = useCallback(() => power("lock"), [power]);
   const actions = useMemo<DesktopActions>(
     () => ({
       openApp,
       closeWindow,
       openUrl: url => openApp("browser", { target: url }),
+      guardClose,
+      power,
+      processes,
       github,
       startedAt,
     }),
-    [openApp, closeWindow, github, startedAt]
+    [openApp, closeWindow, guardClose, power, processes, github, startedAt]
   );
 
   const enter = useCallback(() => {
@@ -237,11 +283,6 @@ export function Desktop() {
     } catch {
       // See firstPhase.
     }
-    setPhase("login");
-  }, []);
-  const lock = useCallback(() => {
-    setMenuOpen(false);
-    setLocked(true);
     setPhase("login");
   }, []);
   const closePopup = useCallback(() => setPopup(null), []);
@@ -382,6 +423,7 @@ export function Desktop() {
     });
   };
 
+  if (phase === "off") return <PowerOff onStart={() => power("restart")} />;
   if (phase === "boot" && config.bootScreen && config.motion !== "off") {
     return <BootScreen onDone={finishBoot} />;
   }
@@ -477,15 +519,7 @@ export function Desktop() {
               onProject={name =>
                 openApp("files", { target: projectPath(name) })
               }
-              onLock={lock}
-              onRestart={() => {
-                try {
-                  sessionStorage.removeItem(BOOTED_KEY);
-                } catch {
-                  // The reload below is still a restart.
-                }
-                window.location.assign(window.location.pathname);
-              }}
+              onPower={power}
               onClose={() => setMenuOpen(false)}
             />
           </>

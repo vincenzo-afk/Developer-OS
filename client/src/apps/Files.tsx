@@ -1,11 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowLeft,
   ArrowUp,
   ExternalLink,
+  FilePenLine,
+  FilePlus2,
   FileText,
   Folder,
   FolderGit2,
+  FolderPlus,
   Github,
   LayoutGrid,
   List,
@@ -25,15 +29,23 @@ import {
   type ProjectWorkspace,
 } from "@/lib/explorerWorkspace";
 import {
+  canWrite,
   displayPath,
   HOME,
+  joinPath,
   lookup,
+  makeDir,
+  movePath,
   projectPath,
+  removePath,
+  useFiles,
+  VfsError,
+  writeFile,
   type VfsNode,
 } from "@/lib/vfs";
 import { useDesktop } from "@/desktop/context";
 import type { AppProps } from "@/desktop/registry";
-import { StatusTag } from "@/desktop/ui";
+import { PopupMenu, StatusTag, type MenuState } from "@/desktop/ui";
 
 const PINNED = "pinned:";
 const RECENT = "recent:";
@@ -48,6 +60,19 @@ const places: [string, string][] = [
   ["/", "File system"],
 ];
 const names = repos.map(repo => repo.name);
+
+/** The question shown under the toolbar while a file is being changed. */
+type Task =
+  | { kind: "folder"; value: string }
+  | { kind: "file"; value: string }
+  | { kind: "rename"; value: string; item: Item }
+  | { kind: "delete"; value: string; item: Item };
+const taskLabels = {
+  folder: ["New folder name", "Create"],
+  file: ["New file name", "Create"],
+  rename: ["New name", "Rename"],
+  delete: ["", "Delete"],
+} as const;
 
 type Item = { name: string; path: string; node: VfsNode };
 const repoOf = (item: Item | undefined): PortfolioRepo | undefined =>
@@ -72,8 +97,13 @@ export default function Files({ win }: AppProps) {
   const [workspace, setWorkspace] = useState<ProjectWorkspace>(() =>
     readProjectWorkspace(names)
   );
+  const [task, setTask] = useState<Task | null>(null);
+  const [error, setError] = useState("");
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  const revision = useFiles();
   const path = trail[trail.length - 1];
 
+  const closeMenu = useCallback(() => setMenu(null), []);
   const save = (next: ProjectWorkspace) =>
     setWorkspace(writeProjectWorkspace(next, names));
   const visit = (next: string) => {
@@ -81,6 +111,8 @@ export default function Files({ win }: AppProps) {
     setSelected("");
     setQuery("");
     setReading(null);
+    setTask(null);
+    setError("");
   };
 
   // A project target selects it inside ~/projects; anything else is opened.
@@ -116,11 +148,92 @@ export default function Files({ win }: AppProps) {
         .toLowerCase()
         .includes(needle)
     );
-  }, [path, query, sort, workspace]);
+  }, [path, query, sort, workspace, revision]);
 
+  // Looked up again so that edits made elsewhere show here.
+  const readingNode = reading && lookup(reading.path);
   const current = items.find(item => item.name === selected);
   const repo = repoOf(current);
   const virtual = path === PINNED || path === RECENT;
+
+  const writable = !virtual && canWrite(joinPath(path, "file"));
+  const ask = (next: Task) => {
+    setError("");
+    setTask(next);
+  };
+  const edit = (item: Item) =>
+    openApp("editor", { target: item.path, fresh: true });
+  const finishTask = () => {
+    if (!task) return;
+    const name = task.value.trim();
+    try {
+      if (task.kind === "delete") {
+        removePath(task.item.path);
+        setSelected("");
+      } else {
+        if (!name || name.includes("/") || name === "." || name === "..") {
+          throw new VfsError("That is not a usable name");
+        }
+        const target = joinPath(path, name);
+        if (lookup(target)) throw new VfsError("That name is already used");
+        if (task.kind === "folder") makeDir(target);
+        else if (task.kind === "file") writeFile(target, "");
+        else movePath(task.item.path, target);
+        setSelected(name);
+      }
+      setTask(null);
+      setError("");
+    } catch (problem) {
+      if (!(problem instanceof VfsError)) throw problem;
+      setError(problem.message);
+    }
+  };
+  const showMenu = (event: React.MouseEvent, item?: Item) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const items: MenuState["items"] = [];
+    if (item) {
+      setSelected(item.name);
+      items.push({ label: "Open", run: () => open(item) });
+      if (item.node.type === "file") {
+        items.push({ label: "Edit", run: () => edit(item) });
+      }
+      if (canWrite(item.path)) {
+        items.push(
+          "separator",
+          {
+            label: "Rename",
+            run: () => ask({ kind: "rename", value: item.name, item }),
+          },
+          {
+            label: "Delete",
+            danger: true,
+            run: () => ask({ kind: "delete", value: "", item }),
+          }
+        );
+      }
+    } else {
+      if (writable) {
+        items.push(
+          {
+            label: "New folder",
+            run: () => ask({ kind: "folder", value: "" }),
+          },
+          { label: "New file", run: () => ask({ kind: "file", value: "" }) },
+          "separator"
+        );
+      }
+      items.push({
+        label: "Open terminal here",
+        run: () =>
+          openApp("terminal", {
+            fresh: true,
+            target: virtual ? undefined : path,
+          }),
+      });
+    }
+    setMenu({ x: event.clientX, y: event.clientY, items });
+  };
 
   const open = (item: Item) => {
     const project = repoOf(item);
@@ -205,16 +318,74 @@ export default function Files({ win }: AppProps) {
             </select>
           )}
           <button
+            aria-label="New folder"
+            title="New folder"
+            disabled={!writable}
+            onClick={() => ask({ kind: "folder", value: "" })}
+          >
+            <FolderPlus size={16} />
+          </button>
+          <button
+            aria-label="New file"
+            title="New file"
+            disabled={!writable}
+            onClick={() => ask({ kind: "file", value: "" })}
+          >
+            <FilePlus2 size={16} />
+          </button>
+          <button
             aria-label={view === "grid" ? "List view" : "Grid view"}
             onClick={() => setView(view === "grid" ? "list" : "grid")}
           >
             {view === "grid" ? <List size={16} /> : <LayoutGrid size={16} />}
           </button>
         </div>
-        {reading?.node.type === "file" ? (
-          <pre className="reader">{reading.node.content}</pre>
+        {task && (
+          <form
+            className="file-task"
+            onSubmit={event => {
+              event.preventDefault();
+              finishTask();
+            }}
+            onKeyDown={event => {
+              if (event.key === "Escape") setTask(null);
+            }}
+          >
+            {task.kind === "delete" ? (
+              <span>Delete {task.item.name}?</span>
+            ) : (
+              <input
+                key={task.kind}
+                autoFocus
+                aria-label={taskLabels[task.kind][0]}
+                placeholder={taskLabels[task.kind][0]}
+                value={task.value}
+                onChange={event =>
+                  setTask({ ...task, value: event.target.value })
+                }
+              />
+            )}
+            <button
+              className="button primary"
+              type="submit"
+              autoFocus={task.kind === "delete"}
+            >
+              {taskLabels[task.kind][1]}
+            </button>
+            <button
+              className="button"
+              type="button"
+              onClick={() => setTask(null)}
+            >
+              Cancel
+            </button>
+            {error && <span role="alert">{error}</span>}
+          </form>
+        )}
+        {readingNode?.type === "file" ? (
+          <pre className="reader">{readingNode.content}</pre>
         ) : (
-          <div className="files-body">
+          <div className="files-body" onContextMenu={event => showMenu(event)}>
             <ul className={`files-${view}`}>
               {items.map(item => (
                 <li key={item.path}>
@@ -225,6 +396,15 @@ export default function Files({ win }: AppProps) {
                       if (event.detail === 0) open(item);
                     }}
                     onDoubleClick={() => open(item)}
+                    onContextMenu={event => showMenu(event, item)}
+                    onKeyDown={event => {
+                      if (!canWrite(item.path)) return;
+                      if (event.key === "F2") {
+                        ask({ kind: "rename", value: item.name, item });
+                      } else if (event.key === "Delete") {
+                        ask({ kind: "delete", value: "", item });
+                      }
+                    }}
                   >
                     {item.node.type === "dir" ? (
                       <Folder
@@ -310,13 +490,31 @@ export default function Files({ win }: AppProps) {
         )}
         <footer className="statusbar">
           <span>
-            {items.length} {items.length === 1 ? "item" : "items"}, read-only
+            {items.length} {items.length === 1 ? "item" : "items"}
+            {writable ? "" : ", read-only"}
           </span>
-          <button onClick={() => openApp("terminal", { fresh: true })}>
+          {reading && (
+            <button onClick={() => edit(reading)}>
+              <FilePenLine size={13} /> Edit
+            </button>
+          )}
+          <button
+            onClick={() =>
+              openApp("terminal", {
+                fresh: true,
+                target: virtual ? undefined : path,
+              })
+            }
+          >
             <SquareTerminal size={13} /> Open terminal
           </button>
         </footer>
       </div>
+      {menu &&
+        createPortal(
+          <PopupMenu menu={menu} onClose={closeMenu} />,
+          document.body
+        )}
     </div>
   );
 }

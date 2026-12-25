@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { createElement, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -19,12 +19,70 @@ import {
   writeBookmarks,
   writeBrowserSession,
 } from "@/lib/browserWorkspace";
-import { embedFor, hostOf, toAddress } from "@/lib/embed";
+import { hostOf, knownFrame, toAddress, viewFor } from "@/lib/embed";
+import { trpc } from "@/lib/trpc";
 import type { AppProps } from "@/desktop/registry";
+import type { PageNode } from "@shared/page";
 
 const demos = repos.filter(
   repo => repo.homepage && repo.name !== "Developer-OS"
 );
+
+const readable = new Set(
+  "h1 h2 h3 h4 p ul ol li blockquote pre code strong em table tr td th div".split(
+    " "
+  )
+);
+
+/** Draws a fetched page from plain data. Its scripts and styles never arrive. */
+function Content({
+  nodes,
+  onLink,
+}: {
+  nodes: PageNode[];
+  onLink: (url: string) => void;
+}) {
+  return nodes.map((node, index) => {
+    if (typeof node === "string") return node;
+    const { tag, href, src, alt, children } = node;
+    if (tag === "br") return <br key={index} />;
+    if (tag === "hr") return <hr key={index} />;
+    if (tag === "img") {
+      return (
+        <img
+          key={index}
+          src={src}
+          alt={alt}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+        />
+      );
+    }
+    const inner = <Content nodes={children} onLink={onLink} />;
+    if (tag === "a" && href) {
+      return (
+        <a
+          key={index}
+          href={href}
+          rel="noreferrer"
+          onClick={event => {
+            // Ctrl or middle click still opens a real tab.
+            if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+            event.preventDefault();
+            onLink(href);
+          }}
+        >
+          {inner}
+        </a>
+      );
+    }
+    return createElement(
+      readable.has(tag) ? tag : "span",
+      { key: index },
+      inner
+    );
+  });
+}
 
 export default function Browser({ win }: AppProps) {
   const [session, setSession] = useState(readBrowserSession);
@@ -35,6 +93,7 @@ export default function Browser({ win }: AppProps) {
     session.tabs[0];
   const url = tab.history[tab.historyIndex] ?? "";
   const [address, setAddress] = useState(url);
+  const [home, setHome] = useState("");
   const handled = useRef(-1);
 
   useEffect(() => setAddress(url), [url, tab.id]);
@@ -77,7 +136,40 @@ export default function Browser({ win }: AppProps) {
     setSession({ tabs: [...session.tabs, next], activeTabId: next.id });
   };
 
-  const embed = embedFor(url);
+  const known = knownFrame(url);
+  const query = trpc.page.open.useQuery(
+    { url },
+    {
+      enabled: Boolean(url) && !known,
+      retry: false,
+      staleTime: 5 * 60_000,
+      refetchOnWindowFocus: false,
+    }
+  );
+  const page = known ? undefined : query.data;
+  const view = viewFor(
+    url,
+    page,
+    query.error && !query.isFetching
+      ? {
+          message: query.error.message,
+          fromServer: Boolean(query.error.data?.code),
+        }
+      : null
+  );
+  const frame = known ?? page?.url ?? url;
+
+  // Name the tab after the page once its title is known.
+  const title = page?.title;
+  useEffect(() => {
+    if (!title) return;
+    setSession(current => ({
+      ...current,
+      tabs: current.tabs.map(item =>
+        item.id === tab.id ? { ...item, title: title.slice(0, 96) } : item
+      ),
+    }));
+  }, [title, tab.id, url]);
   const starred = bookmarks.some(item => item.url === url);
   return (
     <div className="browser">
@@ -135,8 +227,11 @@ export default function Browser({ win }: AppProps) {
         <button
           type="button"
           aria-label="Reload"
-          disabled={!embed}
-          onClick={() => setReload(reload + 1)}
+          disabled={!url}
+          onClick={() => {
+            setReload(reload + 1);
+            if (!known) void query.refetch();
+          }}
         >
           <RotateCw size={15} />
         </button>
@@ -174,22 +269,50 @@ export default function Browser({ win }: AppProps) {
           </a>
         )}
       </form>
-      {embed ? (
+      {view.kind === "loading" && (
+        <div className="browser-progress" role="progressbar" />
+      )}
+      {view.kind === "frame" ? (
         <iframe
-          key={`${tab.id}-${embed}-${reload}`}
+          key={`${tab.id}-${frame}-${reload}`}
           title={hostOf(url)}
-          src={embed}
-          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
+          src={frame}
+          sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox"
           allow="fullscreen; encrypted-media; picture-in-picture"
           referrerPolicy="strict-origin-when-cross-origin"
         />
-      ) : url ? (
+      ) : view.kind === "read" && page ? (
+        <div className="page web-reader" key={page.url}>
+          <p className="reader-note">
+            {hostOf(page.url)} does not allow other sites to frame it, so this
+            is a text version.{" "}
+            <a href={page.url} target="_blank" rel="noreferrer">
+              Open the original
+            </a>
+          </p>
+          <article>
+            <h1>{page.title}</h1>
+            {page.content.length ? (
+              <Content nodes={page.content} onLink={navigate} />
+            ) : (
+              <p>This page has no text without its scripts.</p>
+            )}
+          </article>
+        </div>
+      ) : view.kind === "loading" ? (
+        <div className="page handoff">
+          <p role="status">Opening {hostOf(url)}</p>
+        </div>
+      ) : view.kind === "own" || view.kind === "failed" ? (
         <div className="page handoff">
           <Globe size={34} aria-hidden="true" />
-          <h2>{hostOf(url)}</h2>
+          <h2>
+            {view.kind === "own" ? "You are already here" : "Unable to connect"}
+          </h2>
           <p>
-            Only Bharani's demos and YouTube videos run inside this window.
-            Other sites open in a real tab.
+            {view.kind === "own"
+              ? "This address is the desktop you are using now."
+              : view.kind === "failed" && view.reason}
           </p>
           <a
             className="button primary"
@@ -197,11 +320,29 @@ export default function Browser({ win }: AppProps) {
             target="_blank"
             rel="noreferrer"
           >
-            <ExternalLink size={14} /> Open {hostOf(url)}
+            <ExternalLink size={14} /> Open {hostOf(url)} in a new tab
           </a>
         </div>
       ) : (
         <div className="page">
+          <form
+            className="web-search"
+            onSubmit={event => {
+              event.preventDefault();
+              navigate(home);
+              setHome("");
+            }}
+          >
+            <input
+              aria-label="Search the web"
+              placeholder="Search the web"
+              value={home}
+              onChange={event => setHome(event.target.value)}
+            />
+            <button className="button primary" type="submit">
+              Search
+            </button>
+          </form>
           {bookmarks.length > 0 && (
             <>
               <h2>Bookmarks</h2>

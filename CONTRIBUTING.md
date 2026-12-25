@@ -37,7 +37,7 @@ Validation, the Settings control, the `config` command and import/export follow 
 
 ### Add a terminal command
 
-Add it to `commands` in `client/src/lib/shell.ts`. A command takes its arguments and returns lines of text, plus effects such as opening an app. It must not touch the DOM or evaluate what the visitor typed.
+Add portfolio and desktop commands to `commands` in `client/src/lib/shell.ts`, and file, process or network commands to `client/src/lib/shellSystem.ts`. A command takes its arguments and returns lines of text, plus effects such as opening an app. A slow command can be async: print with `emit` and stop when `signal` aborts. It must not touch the DOM or evaluate what the visitor typed.
 
 ### Add an app
 

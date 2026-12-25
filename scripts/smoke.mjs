@@ -72,7 +72,9 @@ const openWindow = page => page.locator(".window:visible");
 const checks = {
   async login() {
     const page = await open("");
-    await page.locator(".boot").click();
+    // The boot screen may finish by itself first, so do not wait on it.
+    await page.keyboard.press("Shift");
+    await page.locator(".login").waitFor();
     await shoot(page, "login");
     await page.locator(".login button[type=submit]").click();
     await page.locator(".terminal").waitFor();
@@ -106,11 +108,36 @@ const checks = {
     assert.match(await input.inputValue(), /^neofetch/);
     await input.press("Enter");
     await shoot(page, "terminal-dracula");
+    const log = page.locator(".terminal [role=log]");
+    await type("cd; echo hello > note.txt; cat note.txt | tr a-z A-Z");
+    await log.getByText("HELLO", { exact: true }).waitFor();
+    await type("nano note.txt");
+    await page.locator(".program textarea").fill("edited");
+    await shoot(page, "nano");
+    await page.keyboard.press("Control+o");
+    await page.keyboard.press("Control+x");
+    await type("clear; cat note.txt");
+    await log.getByText("edited", { exact: true }).waitFor();
+    await input.fill("echo ac");
+    await input.press("ArrowLeft");
+    await input.pressSequentially("b");
+    assert.equal(await input.inputValue(), "echo abc", "caret moves");
+    await input.press("Enter");
+    await type("sleep 60");
+    await page.keyboard.press("Control+c");
+    await log.getByText("^C", { exact: true }).waitFor();
+    await type("top");
+    await page.locator(".program").getByText("xfwm4").waitFor();
+    await shoot(page, "top");
+    await page.keyboard.press("q");
+    await input.waitFor();
     await page.reload();
     const theme = await page.evaluate(
       () => JSON.parse(localStorage.getItem("developer-os-config-v2")).theme
     );
     assert.equal(theme, "dracula", "settings survive a reload");
+    await type("cat note.txt");
+    await log.getByText("edited", { exact: true }).waitFor();
     return page;
   },
 
@@ -174,6 +201,82 @@ const checks = {
     return page;
   },
 
+  async files() {
+    const page = await open("?app=files");
+    await page.getByRole("button", { name: "New folder" }).click();
+    await page.locator(".file-task input").fill("made here");
+    await page.keyboard.press("Enter");
+    const made = page.locator(".files-body li button", {
+      hasText: "made here",
+    });
+    await made.click({ button: "right" });
+    await shoot(page, "files-menu");
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await page.keyboard.press("Enter");
+    await made.waitFor({ state: "detached" });
+    return page;
+  },
+
+  async editor() {
+    const page = await open("?app=editor");
+    await page.locator(".editor textarea").fill("text");
+    // Closing with unsaved text asks first.
+    page.once("dialog", dialog => dialog.dismiss());
+    await page.getByRole("button", { name: /^Close/ }).click();
+    assert.equal(await openWindow(page).count(), 1);
+    await page.getByLabel("File name").fill("smoke.txt");
+    await page.keyboard.press("Control+s");
+    await page.getByText("Saved in this browser.").waitFor();
+    await page.getByRole("button", { name: /^Close/ }).click();
+    assert.equal(await openWindow(page).count(), 0);
+    return page;
+  },
+
+  async browser() {
+    const page = await open("?app=browser");
+    const answer = async (title, embeddable) => {
+      await page.unroute("**/api/trpc/page.open**");
+      await page.route("**/api/trpc/page.open**", route => {
+        const { url: asked } = JSON.parse(
+          new URL(route.request().url()).searchParams.get("input")
+        )[0].json;
+        const link = {
+          tag: "a",
+          href: "https://b.example/",
+          children: ["next"],
+        };
+        const json = { url: asked, title, embeddable, content: [link] };
+        return route.fulfill({ json: [{ result: { data: { json } } }] });
+      });
+    };
+    const visit = async address => {
+      await page.getByLabel("Address").fill(address);
+      await page.keyboard.press("Enter");
+    };
+    await answer("Reader page", false);
+    await visit("a.example");
+    await page.getByRole("heading", { name: "Reader page" }).waitFor();
+    await answer("Framed page", true);
+    await page.locator(".web-reader article a").click();
+    await page.locator('iframe[src="https://b.example/"]').waitFor();
+    await page.getByRole("tab", { name: "Framed page" }).waitFor();
+    await visit("kali linux");
+    await page.locator('iframe[src^="https://www.bing.com/search"]').waitFor();
+    return page;
+  },
+
+  async power() {
+    const page = await open("?app=taskmanager");
+    await page.getByRole("button", { name: /^End xfce4-taskmanager/ }).click();
+    assert.equal(await openWindow(page).count(), 0);
+    await page.keyboard.press("Control+k");
+    await page.getByRole("button", { name: "Shut down" }).click();
+    await page.getByRole("button", { name: "Power on" }).click();
+    await page.locator(".boot").waitFor();
+    await shoot(page, "boot");
+    return page;
+  },
+
   async settings() {
     const page = await open("?app=settings");
     await page.locator(".settings").waitFor();
@@ -200,6 +303,8 @@ const appIds = [
   "browser",
   "calculator",
   "weather",
+  "editor",
+  "taskmanager",
   "files",
 ];
 for (const id of appIds) {

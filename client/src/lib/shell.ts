@@ -1,5 +1,6 @@
-// The terminal's command interpreter. It is a pure function of its input: it
-// returns text plus a list of effects, and never evaluates visitor input.
+// The terminal's command interpreter. Commands return text plus a list of
+// effects for the desktop to carry out. Visitor input is never evaluated as
+// JavaScript; it only selects commands and files defined in this project.
 import {
   findRepo,
   identity,
@@ -10,7 +11,7 @@ import {
   skills,
   socials,
   statusLabel,
-  type GitHubTotals,
+  syncedAt,
 } from "@/data/portfolio";
 import { calculate, formatNumber } from "./calculate";
 import {
@@ -18,106 +19,45 @@ import {
   parseText,
   presets,
   schema,
-  type Config,
   type ConfigKey,
 } from "./config";
+import { globToRegExp, parseLine, type Word } from "./shellSyntax";
+import { packageCommand, sizeOf, systemCommands } from "./shellSystem";
 import {
+  fail,
+  filterLines,
+  linesOf,
+  plain,
+  readInput,
+  row,
+  text,
+  tone,
+  type Command,
+  type Effect,
+  type Input,
+  type Line,
+  type Output,
+  type Segment,
+  type Session,
+  type ShellContext,
+  type ShellResult,
+} from "./shellTypes";
+import {
+  canWrite,
   displayPath,
   HOME,
+  joinPath,
   lookup,
+  parentOf,
   projectPath,
   resolvePath,
+  root as filesystem,
+  VfsError,
+  writeFile,
   type VfsNode,
 } from "./vfs";
 
-export type Tone = "accent" | "good" | "warn" | "bad" | "dim" | "dir" | "bold";
-export type Segment = string | { tone: Tone; text: string };
-export type Line = Segment[];
-
-export type Effect =
-  | { type: "clear" }
-  | { type: "exit" }
-  | { type: "openApp"; app: string; target?: string }
-  | { type: "openUrl"; url: string }
-  | { type: "config"; changes: Partial<Config> }
-  | { type: "preset"; id: string }
-  | { type: "resetConfig" };
-
-export type ShellContext = {
-  cwd: string;
-  history: string[];
-  config: Config;
-  totals: GitHubTotals;
-  totalsSource: "live" | "snapshot";
-  /** App ids and titles that can be launched by name. */
-  apps: { id: string; title: string; command: string }[];
-  now: Date;
-  /** Milliseconds since the desktop session started. */
-  uptime: number;
-};
-
-export type ShellResult = {
-  lines: Line[];
-  cwd: string;
-  effects: Effect[];
-  ok: boolean;
-};
-
-type Input = {
-  args: string[];
-  flags: Set<string>;
-  stdin: string[] | null;
-  piped: boolean;
-  context: ShellContext;
-};
-type Output = {
-  lines?: Line[];
-  effects?: Effect[];
-  cwd?: string;
-  ok?: boolean;
-};
-type Command = {
-  usage: string;
-  about: string;
-  group: "files" | "portfolio" | "desktop" | "system";
-  run: (input: Input) => Output;
-};
-
-const tone = (name: Tone, text: string): Segment => ({ tone: name, text });
-export const plain = (line: Line) =>
-  line
-    .map(segment => (typeof segment === "string" ? segment : segment.text))
-    .join("");
-const text = (value: string): Line[] => value.split("\n").map(line => [line]);
-const fail = (message: string): Output => ({
-  lines: [[tone("bad", message)]],
-  ok: false,
-});
-const row = (label: string, value: string, width = 14): Line => [
-  tone("accent", label.padEnd(width)),
-  value,
-];
-
-function readInput(
-  name: string,
-  { args, stdin, context }: Input,
-  from = 0
-): { lines: string[] } | { error: string } {
-  const files = args.slice(from);
-  if (!files.length) {
-    return stdin ? { lines: stdin } : { error: `${name}: missing file` };
-  }
-  const lines: string[] = [];
-  for (const path of files) {
-    const node = lookup(resolvePath(context.cwd, path));
-    if (!node) return { error: `${name}: ${path}: No such file or directory` };
-    if (node.type === "dir") {
-      return { error: `${name}: ${path}: Is a directory` };
-    }
-    lines.push(...node.content.split("\n"));
-  }
-  return { lines };
-}
+export * from "./shellTypes";
 
 function lineCount({ args }: Input) {
   const at = args.findIndex(arg => /^\d+$/.test(arg));
@@ -125,7 +65,7 @@ function lineCount({ args }: Input) {
 }
 
 const nodeSize = (node: VfsNode) =>
-  node.type === "file" ? node.content.length : 4096;
+  node.type === "file" ? sizeOf(node) : 4096;
 
 const nodeName = (name: string, node: VfsNode): Segment =>
   node.type === "dir" ? tone("dir", name) : name;
@@ -181,7 +121,7 @@ export function neofetch(context: ShellContext): Line[] {
       "Packages",
       `${totals.publicRepos} (repos), ${totals.stars.toLocaleString("en")} stars`
     ),
-    field("Shell", "zsh (read-only)"),
+    field("Shell", "zsh"),
     field("Theme", schema.theme.options[config.theme]),
     field(
       "Terminal",
@@ -199,7 +139,10 @@ export function neofetch(context: ShellContext): Line[] {
 
 const configKeys = Object.keys(schema) as ConfigKey[];
 
-function configCommand({ args, context }: Input): Output {
+function configCommand({
+  args,
+  context,
+}: Pick<Input, "args" | "context">): Output {
   const [action = "list", key, ...rest] = args;
   if (action === "reset") {
     return {
@@ -249,19 +192,21 @@ const pick =
         ]),
       };
     }
-    return configCommand({ args: ["set", key, args[0]], context } as Input);
+    return configCommand({ args: ["set", key, args[0]], context });
   };
 
-const filterLines =
-  (name: string, change: (lines: string[]) => string[]) =>
-  (input: Input): Output => {
-    const source = readInput(name, input);
-    return "error" in source
-      ? fail(source.error)
-      : { lines: change(source.lines).map(line => [line]) };
-  };
+/** The permissions, owner, size and time columns of ls -l. */
+function listing(node: VfsNode, path: string) {
+  const mine = canWrite(path);
+  const mode = `${node.type === "dir" ? "d" : "-"}r${mine ? "w" : "-"}${node.type === "dir" ? "x" : "-"}r-${node.type === "dir" ? "x" : "-"}r-${node.type === "dir" ? "x" : "-"}`;
+  const owner = mine ? "bharani" : "root   ";
+  const time = new Date(node.mtime ?? syncedAt);
+  const when = `${time.toLocaleDateString("en", { month: "short" })} ${String(time.getDate()).padStart(2)} ${time.getFullYear()}`;
+  return `${mode} ${owner} ${owner} ${String(nodeSize(node)).padStart(7)} ${when}  `;
+}
 
 export const commands: Record<string, Command> = {
+  ...systemCommands,
   help: {
     usage: "help [COMMAND]",
     about: "List commands, or explain one",
@@ -282,6 +227,7 @@ export const commands: Record<string, Command> = {
         portfolio: "Portfolio",
         desktop: "Desktop",
         files: "Files",
+        network: "Network",
         system: "System",
       };
       return {
@@ -300,11 +246,24 @@ export const commands: Record<string, Command> = {
           [
             tone(
               "dim",
-              "Pipes work: projects | grep Rust. Tab completes, arrows recall history, Ctrl+L clears."
+              "Works like zsh: a | b, a && b, a > file, *.md, $HOME, $(cmd). Tab completes, Ctrl+C stops."
             ),
           ],
         ],
       };
+    },
+  },
+  which: {
+    usage: "which COMMAND",
+    about: "Show where a command lives",
+    group: "system",
+    run: ({ args, context }) => {
+      const name = args[0] ?? "";
+      const alias = context.session?.aliases[name];
+      if (alias) return { lines: text(`${name}: aliased to ${alias}`) };
+      return lookup(`/usr/bin/${name}`) || findApp(context, name)
+        ? { lines: text(`/usr/bin/${name}`) }
+        : fail(`${name} not found`);
     },
   },
   man: {
@@ -320,9 +279,9 @@ export const commands: Record<string, Command> = {
     usage: "whoami",
     about: "Who built this",
     group: "portfolio",
-    run: ({ piped }) =>
-      piped
-        ? { lines: text("bharani") }
+    run: ({ piped, root }) =>
+      piped || root
+        ? { lines: text(root ? "root" : "bharani") }
         : {
             lines: [
               ["bharani"],
@@ -334,14 +293,7 @@ export const commands: Record<string, Command> = {
     usage: "about",
     about: "Short biography",
     group: "portfolio",
-    run: ({ context }) =>
-      commands.cat.run({
-        args: ["~/about.md"],
-        flags: new Set(),
-        stdin: null,
-        piped: false,
-        context,
-      }),
+    run: input => commands.cat.run({ ...input, args: ["~/about.md"] }),
   },
   projects: {
     usage: "projects [FILTER]",
@@ -473,8 +425,9 @@ export const commands: Record<string, Command> = {
       }
       const path = resolvePath(context.cwd, target);
       const node = lookup(path);
-      if (node?.type === "dir") {
-        return { effects: [{ type: "openApp", app: "files", target: path }] };
+      if (node) {
+        const opener = node.type === "dir" ? "files" : "editor";
+        return { effects: [{ type: "openApp", app: opener, target: path }] };
       }
       return fail(`open: ${target}: no such project, app or directory`);
     },
@@ -541,6 +494,7 @@ export const commands: Record<string, Command> = {
   },
   config: {
     usage: "config [list|get|set|reset]",
+    literal: true,
     about: "Read or change any preference",
     group: "desktop",
     run: configCommand,
@@ -581,7 +535,7 @@ export const commands: Record<string, Command> = {
           lines: entries.map(([name, item]) => [
             tone(
               "dim",
-              `${item.type === "dir" ? "dr-xr-xr-x" : "-r--r--r--"} bharani ${String(nodeSize(item)).padStart(6)}  `
+              listing(item, node.type === "file" ? path : joinPath(path, name))
             ),
             nodeName(name, item),
           ]),
@@ -599,10 +553,14 @@ export const commands: Record<string, Command> = {
   },
   cd: {
     usage: "cd [DIR]",
-    about: "Change directory",
+    about: "Change directory. cd - goes back",
     group: "files",
-    run: ({ args, context }) => {
-      const path = resolvePath(context.cwd, args[0] ?? "~");
+    run: ({ args, raw, context }) => {
+      const previous = context.session?.env.OLDPWD;
+      const path =
+        raw[0] === "-" && previous
+          ? previous
+          : resolvePath(context.cwd, args[0] ?? "~");
       const node = lookup(path);
       if (!node) return fail(`cd: no such file or directory: ${args[0]}`);
       if (node.type !== "dir") return fail(`cd: not a directory: ${args[0]}`);
@@ -718,12 +676,18 @@ export const commands: Record<string, Command> = {
     },
   },
   sort: {
-    usage: "sort [FILE]",
+    usage: "sort [-rn] [FILE]",
     about: "Sort lines",
     group: "files",
-    run: filterLines("sort", lines =>
-      [...lines].sort((a, b) => a.localeCompare(b))
-    ),
+    run: input =>
+      filterLines("sort", lines => {
+        const sorted = [...lines].sort((a, b) =>
+          input.flags.has("n")
+            ? (parseFloat(a) || 0) - (parseFloat(b) || 0)
+            : a.localeCompare(b)
+        );
+        return input.flags.has("r") ? sorted.reverse() : sorted;
+      })(input),
   },
   wc: {
     usage: "wc [-lwc] [FILE]",
@@ -780,6 +744,7 @@ export const commands: Record<string, Command> = {
   },
   calc: {
     usage: "calc EXPRESSION",
+    literal: true,
     about: "Arithmetic, for example calc 2^10 / 3",
     group: "system",
     run: ({ args }) => {
@@ -792,6 +757,7 @@ export const commands: Record<string, Command> = {
   },
   echo: {
     usage: "echo TEXT",
+    literal: true,
     about: "Print text",
     group: "system",
     run: ({ args }) => ({ lines: text(args.join(" ")) }),
@@ -845,14 +811,12 @@ export const commands: Record<string, Command> = {
     }),
   },
   sudo: {
-    usage: "sudo hire-me",
-    about: "The one privileged command",
+    usage: "sudo COMMAND",
+    about: "Run a command as root. Try sudo hire-me",
     group: "portfolio",
     run: ({ args }) => {
       if (args[0] !== "hire-me") {
-        return fail(
-          `bharani is not allowed to run '${args.join(" ")}' here. Try sudo hire-me.`
-        );
+        return fail("usage: sudo COMMAND");
       }
       return {
         lines: [
@@ -877,11 +841,35 @@ export const commands: Record<string, Command> = {
   },
 };
 
+// Every command also exists as a file, so that ls /usr/bin and which work.
+const bin = filesystem.children.get("usr");
+const binFiles = bin?.type === "dir" ? bin.children.get("bin") : undefined;
+if (binFiles?.type === "dir") {
+  for (const [name, command] of Object.entries(commands)) {
+    binFiles.children.set(name, {
+      type: "file",
+      content: `# ${command.about}`,
+    });
+  }
+}
+
 const aliases: Record<string, string> = {
   ll: "ls -l",
   la: "ls -a",
+  l: "ls",
+  vim: "nano",
+  vi: "nano",
   fastfetch: "neofetch",
+  htop: "top",
+  pico: "nano",
+  bash: "sh",
+  zsh: "sh",
+  shutdown: "poweroff",
+  "apt-get": "apt",
+  more: "less",
   "xdg-open": "open",
+  nslookup: "dig",
+  host: "dig",
   "?": "help",
 };
 
@@ -892,112 +880,315 @@ function findApp(context: ShellContext, name: string) {
   );
 }
 
-/** Splits on spaces and pipes, honouring single and double quotes. */
-export function tokenize(line: string): string[][] {
-  const stages: string[][] = [[]];
-  let word = "";
-  let started = false;
-  let quote = "";
-  const push = () => {
-    if (started) stages[stages.length - 1].push(word);
-    word = "";
-    started = false;
-  };
-  for (const char of line) {
-    if (quote) {
-      if (char === quote) quote = "";
-      else word += char;
-    } else if (char === '"' || char === "'") {
-      quote = char;
-      started = true;
-    } else if (char === "|") {
-      push();
-      stages.push([]);
-    } else if (/\s/.test(char)) push();
-    else {
-      word += char;
-      started = true;
+export const newSession = (): Session => ({
+  env: {
+    USER: "bharani",
+    HOME,
+    SHELL: "/usr/bin/zsh",
+    TERM: "xterm-256color",
+    PATH: "/usr/bin",
+    LANG: globalThis.navigator?.language ?? "en",
+  },
+  aliases: { ...aliases },
+  lastOk: true,
+});
+
+/** Where output goes while a command line is still running. */
+export type ShellOutput = {
+  print?: (lines: Line[]) => void;
+  effect?: (effect: Effect) => void;
+  signal?: AbortSignal;
+};
+type Frame = {
+  context: ShellContext;
+  session: Session;
+  out: Required<ShellOutput>;
+  root: boolean;
+  depth: number;
+};
+
+const MAX_DEPTH = 8;
+
+/** Expands variables, $(commands) and file patterns in one word. */
+async function expand(word: Word, frame: Frame, globbing: boolean) {
+  let value = "";
+  let pattern = "";
+  let wild = false;
+  for (const part of word) {
+    let piece = "";
+    if (part.kind === "text") piece = part.text;
+    else if (part.kind === "variable") {
+      piece =
+        part.name === "?"
+          ? frame.session.lastOk
+            ? "0"
+            : "1"
+          : part.name === "PWD"
+            ? frame.context.cwd
+            : Object.hasOwn(frame.session.env, part.name)
+              ? frame.session.env[part.name]
+              : "";
+    } else {
+      const inner = await execute(part.source, {
+        ...frame,
+        depth: frame.depth + 1,
+        out: { ...frame.out, print: () => {}, effect: () => {} },
+      });
+      piece = inner.stdout.map(plain).join(" ");
+      frame.out.print(inner.lines.filter(line => !inner.stdout.includes(line)));
     }
+    value += piece;
+    const active = part.kind === "text" && !part.quoted;
+    if (active && /[*?]/.test(piece)) wild = true;
+    // Quoted wildcards must match themselves, so hide them from the pattern.
+    pattern += active
+      ? piece
+      : piece.replace(/\*/g, "\u0001").replace(/\?/g, "\u0002");
   }
-  if (quote) throw new Error("unmatched quote");
-  push();
-  return stages;
+  if (!wild || !globbing) return [value];
+  const slash = pattern.lastIndexOf("/") + 1;
+  const folder = lookup(
+    resolvePath(frame.context.cwd, pattern.slice(0, slash) || ".")
+  );
+  if (folder?.type !== "dir") return [value];
+  const last = pattern.slice(slash);
+  const expression = globToRegExp(last);
+  const names = Array.from(folder.children.keys())
+    .filter(
+      name => expression.test(name) && (last[0] === "." || name[0] !== ".")
+    )
+    .sort();
+  return names.length
+    ? names.map(name => pattern.slice(0, slash) + name)
+    : [value];
 }
 
-export function runShell(line: string, context: ShellContext): ShellResult {
+async function runCommand(
+  words: string[],
+  frame: Frame,
+  stdin: string[] | null,
+  piped: boolean,
+  emit: (line: Line) => void
+): Promise<Output> {
+  const [name, ...raw] = words;
+  const { context } = frame;
+  if (name === "sudo" && raw.length && raw[0] !== "hire-me") {
+    const alias = Object.hasOwn(frame.session.aliases, raw[0])
+      ? frame.session.aliases[raw[0]].split(" ")
+      : [raw[0]];
+    return runCommand(
+      [...alias, ...raw.slice(1)],
+      { ...frame, root: true },
+      stdin,
+      piped,
+      emit
+    );
+  }
+  if ((name === "sh" && raw.length) || name.includes("/")) {
+    const path = name === "sh" ? raw[0] : name;
+    const node = lookup(resolvePath(context.cwd, path));
+    if (node?.type !== "file") {
+      return fail(
+        `zsh: ${node ? "is a directory" : "no such file or directory"}: ${path}`
+      );
+    }
+    let ok = true;
+    for (const line of linesOf(node.content)) {
+      if (frame.out.signal.aborted) return { ok: false };
+      const step = await execute(line, {
+        ...frame,
+        depth: frame.depth + 1,
+        out: { ...frame.out, print: lines => lines.forEach(emit) },
+      });
+      ok = step.ok;
+      context.cwd = step.cwd;
+    }
+    return { ok, cwd: context.cwd };
+  }
+  const command = Object.hasOwn(commands, name)
+    ? commands[name]
+    : packageCommand(name);
+  if (!command) {
+    const app = findApp(context, name);
+    if (!app) return fail(`zsh: command not found: ${name}`);
+    const target =
+      raw[0] && ["files", "editor"].includes(app.id)
+        ? resolvePath(context.cwd, raw[0])
+        : raw[0];
+    return { effects: [{ type: "openApp", app: app.id, target }] };
+  }
+  if (raw[0] === "--help") {
+    return { lines: [[tone("bold", command.usage)], [command.about]] };
+  }
+  const isFlag = (word: string) => !command.literal && /^-[a-z]+$/i.test(word);
+  return command.run({
+    args: raw.filter(word => !isFlag(word)),
+    flags: new Set(raw.filter(isFlag).flatMap(word => word.slice(1).split(""))),
+    raw,
+    stdin,
+    piped,
+    root: frame.root,
+    context,
+    emit,
+    signal: frame.out.signal,
+  });
+}
+
+async function execute(line: string, frame: Frame): Promise<ShellResult> {
+  const { session, out } = frame;
+  const context = { ...frame.context, session };
   const result: ShellResult = {
     lines: [],
+    stdout: [],
     cwd: context.cwd,
     effects: [],
-    ok: true,
+    ok: session.lastOk,
   };
-  let stages: string[][];
-  try {
-    stages = tokenize(line);
-  } catch (error) {
-    return {
-      ...result,
-      ok: false,
-      lines: [[tone("bad", `zsh: ${(error as Error).message}`)]],
-    };
-  }
-  if (stages.length === 1 && !stages[0].length) return result;
+  const show = (lines: Line[], isError = false) => {
+    if (!lines.length) return;
+    if (!isError) result.stdout.push(...lines);
+    result.lines.push(...lines);
+    out.print(lines);
+  };
+  const stop = (message: string) => {
+    show([[tone("bad", `zsh: ${message}`)]], true);
+    session.lastOk = false;
+    result.ok = false;
+    return result;
+  };
+  if (frame.depth > MAX_DEPTH) return stop("maximum nesting depth reached");
 
-  let stdin: string[] | null = null;
-  for (const [index, stage] of stages.entries()) {
-    if (!stage.length) {
-      return {
-        ...result,
-        ok: false,
-        lines: [[tone("bad", "zsh: parse error near `|'")]],
-      };
-    }
-    const [first, ...rest] = stage;
-    const words = Object.hasOwn(aliases, first)
-      ? [...aliases[first].split(" "), ...rest]
-      : stage;
-    const name = words[0];
-    const command = Object.hasOwn(commands, name) ? commands[name] : undefined;
-    let output: Output;
-    if (command) {
-      const raw = words.slice(1);
-      // Text commands take their arguments literally.
-      const literal = ["echo", "calc", "config"].includes(name);
-      const isFlag = (word: string) => !literal && /^-[a-z]+$/i.test(word);
-      output = command.run({
-        args: raw.filter(word => !isFlag(word)),
-        flags: new Set(
-          raw.filter(isFlag).flatMap(word => word.slice(1).split(""))
-        ),
-        stdin,
-        piped: index < stages.length - 1,
-        context: { ...context, cwd: result.cwd },
-      });
-    } else {
-      const app = findApp(context, name);
-      output = app
-        ? {
-            effects: [
-              { type: "openApp", app: app.id, target: words[1] || undefined },
-            ],
-          }
-        : fail(`zsh: command not found: ${name}. Try help.`);
-    }
-    result.effects.push(...(output.effects ?? []));
-    result.cwd = output.cwd ?? result.cwd;
-    result.ok = output.ok ?? true;
-    result.lines = output.lines ?? [];
-    if (!command && !result.ok) return result;
-    stdin = result.lines.map(plain);
+  let pipelines;
+  try {
+    pipelines = parseLine(line);
+  } catch (error) {
+    return stop((error as Error).message);
   }
+
+  for (const { when, stages } of pipelines) {
+    if (when === "ok" && !session.lastOk) continue;
+    if (when === "failed" && session.lastOk) continue;
+    let stdin: string[] | null = null;
+    for (const [index, stage] of stages.entries()) {
+      if (out.signal.aborted) return { ...result, ok: false };
+      const here: Frame = { ...frame, context };
+      let words: string[] = [];
+      for (const word of stage.words) {
+        const literal = words[0] === "calc";
+        words.push(...(await expand(word, here, !literal)));
+      }
+
+      const last = index === stages.length - 1;
+      let file: { path: string; append: boolean } | null = null;
+      let hideErrors = false;
+      for (const { to, target } of stage.redirects) {
+        const [name] = await expand(target, here, false);
+        const path = resolvePath(context.cwd, name);
+        if (to === "2>") hideErrors = true;
+        else if (to === "<") {
+          const node = lookup(path);
+          if (node?.type !== "file") {
+            return stop(`no such file or directory: ${name}`);
+          }
+          stdin = linesOf(node.content);
+        } else file = { path, append: to === ">>" };
+      }
+
+      // NAME=value on its own sets a variable.
+      while (words.length) {
+        const found = /^([A-Za-z_]\w*)=([\s\S]*)$/.exec(words[0]);
+        if (!found) break;
+        session.env[found[1]] = found[2];
+        words = words.slice(1);
+      }
+
+      const collected: Line[] = [];
+      const direct = last && !file;
+      const emit = (item: Line) => {
+        if (direct) show([item]);
+        else collected.push(item);
+      };
+      let output: Output = { ok: true };
+      if (words.length) {
+        const first = words[0];
+        if (Object.hasOwn(session.aliases, first)) {
+          const [alias] = parseLine(session.aliases[first]);
+          const expanded: string[] = [];
+          for (const word of alias?.stages[0].words ?? []) {
+            expanded.push(...(await expand(word, here, true)));
+          }
+          words = [...expanded, ...words.slice(1)];
+        }
+        try {
+          output = await runCommand(words, here, stdin, !direct, emit);
+        } catch (error) {
+          if (!(error instanceof VfsError)) throw error;
+          output = fail(`${words[0]}: ${error.message}`);
+        }
+      }
+      if (output.error) {
+        if (!hideErrors) show(output.lines ?? [], true);
+      } else (output.lines ?? []).forEach(emit);
+      for (const effect of output.effects ?? []) {
+        result.effects.push(effect);
+        out.effect(effect);
+      }
+      if (output.cwd && output.cwd !== context.cwd) {
+        session.env.OLDPWD = context.cwd;
+        context.cwd = output.cwd;
+      }
+      session.lastOk = output.ok ?? true;
+
+      if (file) {
+        const node = lookup(file.path);
+        const before = file.append && node?.type === "file" ? node.content : "";
+        const body = collected.map(item => `${plain(item)}\n`).join("");
+        try {
+          writeFile(file.path, before + body, frame.root);
+        } catch (error) {
+          if (!(error instanceof VfsError)) throw error;
+          return stop(
+            `${error.message.toLowerCase()}: ${displayPath(file.path)}`
+          );
+        }
+      }
+      stdin = file ? [] : collected.map(plain);
+    }
+  }
+  result.cwd = context.cwd;
+  result.ok = session.lastOk;
   return result;
+}
+
+export function runShell(
+  line: string,
+  context: ShellContext,
+  out: ShellOutput = {}
+): Promise<ShellResult> {
+  return execute(line, {
+    context,
+    session: context.session ?? newSession(),
+    out: {
+      print: out.print ?? (() => {}),
+      effect: out.effect ?? (() => {}),
+      signal: out.signal ?? new AbortController().signal,
+    },
+    root: false,
+    depth: 0,
+  });
 }
 
 /** Completes the last word. Returns the new input and any ambiguous options. */
 export function complete(line: string, context: ShellContext) {
-  const start = Math.max(line.lastIndexOf(" "), line.lastIndexOf("|")) + 1;
+  const start = /[^\s|;&>]*$/.exec(line)?.index ?? 0;
   const word = line.slice(start);
-  const before = line.slice(0, start).split("|").at(-1)?.trim() ?? "";
+  const before =
+    line
+      .slice(0, start)
+      .split(/[|;]|&&/)
+      .at(-1)
+      ?.trim()
+      .replace(/^sudo\b\s*/, "") ?? "";
   let prefix = "";
   let options: string[];
   if (!before) {

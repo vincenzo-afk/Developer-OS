@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FolderGit2, Lock, RotateCcw, Search, Settings } from "lucide-react";
+import {
+  FolderGit2,
+  Lock,
+  LogOut,
+  Power,
+  RotateCcw,
+  Search,
+  Settings,
+} from "lucide-react";
 import { profile, repos } from "@/data/portfolio";
 import { searchDesktop, type SearchResult } from "@/lib/desktopSearch";
 import {
@@ -11,7 +19,15 @@ import {
   type AppId,
   type CategoryId,
 } from "./registry";
+import type { PowerAction } from "./context";
 import { AppIcon } from "./ui";
+
+const powerButtons = [
+  ["lock", "Lock screen", Lock],
+  ["logout", "Log out", LogOut],
+  ["restart", "Restart", RotateCcw],
+  ["off", "Shut down", Power],
+] as const;
 
 type Tab = "favourites" | "all" | CategoryId;
 const tabs: [Tab, string][] = [
@@ -30,14 +46,12 @@ const asResult = (id: AppId): SearchResult => ({
 export function StartMenu({
   onApp,
   onProject,
-  onLock,
-  onRestart,
+  onPower,
   onClose,
 }: {
   onApp: (id: AppId) => void;
   onProject: (name: string) => void;
-  onLock: () => void;
-  onRestart: () => void;
+  onPower: (action: PowerAction) => void;
   onClose: () => void;
 }) {
   const [query, setQuery] = useState("");
@@ -147,12 +161,16 @@ export function StartMenu({
         <button aria-label="Settings" onClick={() => onApp("settings")}>
           <Settings size={16} />
         </button>
-        <button aria-label="Lock screen" onClick={onLock}>
-          <Lock size={16} />
-        </button>
-        <button aria-label="Restart desktop" onClick={onRestart}>
-          <RotateCcw size={16} />
-        </button>
+        {powerButtons.map(([action, label, Icon]) => (
+          <button
+            key={action}
+            aria-label={label}
+            title={label}
+            onClick={() => onPower(action)}
+          >
+            <Icon size={16} />
+          </button>
+        ))}
       </footer>
     </div>
   );

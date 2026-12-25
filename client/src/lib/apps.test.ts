@@ -9,7 +9,7 @@ import {
   snapshotTotals,
 } from "@/data/portfolio";
 import { calculate, formatNumber } from "./calculate";
-import { embedFor, toAddress } from "./embed";
+import { knownFrame, toAddress, viewFor } from "./embed";
 import { parseBlocks } from "./markdown";
 import { hourIndex } from "./weather";
 
@@ -58,18 +58,32 @@ describe("browser", () => {
   it("turns text into addresses", () => {
     expect(toAddress("example.com/a")).toBe("https://example.com/a");
     expect(toAddress("javascript:alert(1)")).toMatch(
-      /^https:\/\/duckduckgo\.com/
+      /^https:\/\/www\.bing\.com\/search/
     );
   });
 
-  it("embeds only portfolio demos and YouTube", () => {
-    expect(embedFor(profile.portfolio, "localhost")).toBe(profile.portfolio);
-    expect(embedFor(profile.portfolio, "vincenzo-afk.vercel.app")).toBeNull();
-    expect(embedFor("https://example.com", "localhost")).toBeNull();
-    expect(embedFor("https://youtu.be/dQw4w9WgXcQ")).toContain(
+  it("frames, reads or explains each address", () => {
+    const site = "https://example.com/";
+    const kind = (...args: Parameters<typeof viewFor>) => viewFor(...args).kind;
+    expect(kind("", undefined, null)).toBe("home");
+    expect(kind(site, undefined, null, "me.dev")).toBe("loading");
+    expect(kind(site, { url: site, embeddable: true }, null)).toBe("frame");
+    expect(kind(site, { url: site, embeddable: false }, null)).toBe("read");
+    expect(kind(toAddress("two words"), undefined, null)).toBe("frame");
+    // Never frame this site, even after a redirect.
+    const own = { url: "https://me.dev/", embeddable: true };
+    expect(kind(site, own, null, "me.dev")).toBe("own");
+    // Known demos still open when the server is down.
+    const down = { message: "offline", fromServer: false };
+    expect(kind(profile.portfolio, undefined, down, "me.dev")).toBe("frame");
+    expect(kind(site, undefined, down, "me.dev")).toBe("failed");
+  });
+
+  it("recognises YouTube links by their real host", () => {
+    expect(knownFrame("https://youtu.be/dQw4w9WgXcQ")).toContain(
       "youtube-nocookie.com"
     );
-    expect(embedFor("https://evil.test/?u=youtu.be/dQw4w9WgXcQ")).toBeNull();
+    expect(knownFrame("https://evil.test/?u=youtu.be/dQw4w9WgXcQ")).toBeNull();
   });
 });
 

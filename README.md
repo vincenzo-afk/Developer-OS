@@ -7,14 +7,15 @@ The portfolio of [Bharani Kumar S (`vincenzo-afk`)](https://github.com/vincenzo-
 
 ![The default desktop with a terminal open](docs/desktop.png)
 
-This is a web page, not an operating system. It is not affiliated with Kali Linux or OffSec, and the shield logo is original artwork.
+This is a web page, not an operating system. Commands are written in TypeScript and nothing you type is evaluated as code. `curl`, `wget`, `ping`, `dig` and the browser do send the address you enter over the network; the first two and the browser go through this site's server. It is not affiliated with Kali Linux or OffSec, and the shield logo is original artwork.
 
 ## What you can do
 
-- **Terminal**: 41 commands over a read-only home directory, with pipes, tab completion and history. Nothing you type leaves the browser or gets evaluated.
-- **Files and Projects**: browse, search, sort and pin all public repositories.
+- **Terminal**: 86 commands with pipes, redirects, variables, scripts, `&&` and `||`, tab completion and history. Edit files with `nano`, watch windows with `top` and close them with `kill`.
+- **Files, Projects and Text Editor**: browse, search and pin all public repositories. Create, rename, edit and delete files in the home folder. Changes stay in your browser, and `reset-home` undoes them.
+- **Task Manager and power menu**: every open window is a process. Lock, log out, restart or shut down.
 - **Mission Control, Toolchain, Achievements, Profile**: current builds, research, skills and hackathon entries, taken from the GitHub profile.
-- **Browser**: run live demos inside the desktop. Sites that refuse embedding open in a new tab.
+- **Browser**: search the web and open any public site. Sites that refuse to be framed are shown as readable text.
 - **GitHub Monitor**: live figures, with a dated snapshot when GitHub is unreachable or rate-limited.
 - **Assistant and Contact**: ask questions with cited sources, or send a message.
 - **Weather and Calculator**: weather asks for your location only when you request it.
@@ -93,7 +94,7 @@ client/src/
   data/       Portfolio record and generated GitHub snapshot
   lib/        Config schema, window manager, shell, filesystem
   styles/     Plain CSS driven by theme variables
-server/       Express and tRPC API: assistant, contact
+server/       Express and tRPC API: assistant, contact, page reader
 api/          Vercel function entry points
 scripts/      Profile sync and browser smoke test
 ```

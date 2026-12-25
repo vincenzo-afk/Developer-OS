@@ -9,6 +9,7 @@ import { invokeLLM } from "./_core/llm.js";
 import { systemRouter } from "./_core/systemRouter.js";
 import { publicProcedure, router } from "./_core/trpc.js";
 import { evidenceFallbackAnswer, fetchGitHubSources, fetchTinyFishSources, formatEvidenceForPrompt, shouldSearchLiveWeb } from "./assistantRetrieval.js";
+import { fetchRaw, openPage, PageError } from "./pageReader.js";
 import { formatContactMessage } from "./contactUtils.js";
 import { buildPortfolioContext, findPortfolioMatches, localPortfolioAnswer } from "./portfolioKnowledge.js";
 
@@ -17,14 +18,36 @@ const assistantMessage = z.discriminatedUnion("role", [
   z.object({ role: z.literal("assistant"), content: z.string().trim().min(1).max(ASSISTANT_HISTORY_MESSAGE_MAX_LENGTH) }),
 ]);
 const contactInput = z.object({ name: z.string().trim().min(1).max(80), email: z.string().trim().email().max(254), subject: z.string().trim().min(3).max(140), message: z.string().trim().min(10).max(5_000) });
-const contactAttempts = new Map<string, number[]>();
 
-function contactRateAllowed(ip: string) {
-  const now = Date.now();
-  const recent = (contactAttempts.get(ip) ?? []).filter((timestamp) => now - timestamp < 15 * 60 * 1_000);
-  if (recent.length >= 5) return false;
-  contactAttempts.set(ip, [...recent, now]);
-  return true;
+/** Counts requests per visitor. Each serverless instance keeps its own count. */
+function rateLimiter(limit: number, windowMs: number) {
+  const attempts = new Map<string, number[]>();
+  return (ip: string) => {
+    const now = Date.now();
+    if (attempts.size > 5_000) attempts.clear();
+    const recent = (attempts.get(ip) ?? []).filter((timestamp) => now - timestamp < windowMs);
+    if (recent.length >= limit) return false;
+    attempts.set(ip, [...recent, now]);
+    return true;
+  };
+}
+const contactRateAllowed = rateLimiter(5, 15 * 60 * 1_000);
+const pageRateAllowed = rateLimiter(40, 60 * 1_000);
+
+const pageProcedure = publicProcedure
+  .input(z.object({ url: z.string().trim().min(4).max(2_000) }))
+  .use(async ({ ctx, next }) => {
+    if (!pageRateAllowed(ctx.req.ip || ctx.req.socket.remoteAddress || "unknown")) {
+      throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Too many pages at once. Wait a minute and try again." });
+    }
+    return next();
+  });
+async function pageResult<T>(work: Promise<T>) {
+  try {
+    return await work;
+  } catch (error) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof PageError ? error.message : "That page could not be opened." });
+  }
 }
 
 function responseText(content: string | Array<{ type: string; text?: string }>) {
@@ -80,6 +103,11 @@ export const appRouter = router({
         return { answer: degradedAnswer, matches, sources, retrievalStatus };
       }
     }),
+  }),
+
+  page: router({
+    open: pageProcedure.query(({ input }) => pageResult(openPage(input.url))),
+    raw: pageProcedure.query(({ input }) => pageResult(fetchRaw(input.url))),
   }),
 
   contact: router({

@@ -48,6 +48,22 @@
 .boot small {
   color: #9097a6;
 }
+.powered-off {
+  display: grid;
+  place-items: center;
+  height: 100dvh;
+  background: #000;
+}
+.powered-off button {
+  display: grid;
+  gap: 0.6rem;
+  place-items: center;
+  padding: 1rem;
+  color: #9a9a9a;
+}
+.powered-off button:hover {
+  color: #fff;
+}
 .login {
   display: grid;
   grid-template-rows: auto 1fr;

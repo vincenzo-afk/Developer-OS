@@ -46,7 +46,7 @@ export type WmAction<App extends string = string> =
   | { type: "snap"; id: string; zone: SnapZone; area: Rect }
   | { type: "send"; id: string; workspace: number }
   | { type: "workspace"; workspace: number }
-  | { type: "showDesktop" }
+  | { type: "showDesktop" | "closeAll" }
   | { type: "fit"; area: Rect }
   | { type: "limitWorkspaces"; count: number };
 
@@ -212,6 +212,8 @@ export function wmReducer<App extends string>(
         ...state,
         windows: state.windows.filter(win => win.id !== action.id),
       };
+    case "closeAll":
+      return { ...state, windows: [] };
     case "minimize":
       return {
         ...state,

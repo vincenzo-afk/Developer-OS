@@ -1,10 +1,12 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from "react";
 import {
+  Activity,
   Bot,
   Calculator,
   CloudSun,
   Cpu,
   Crosshair,
+  FilePenLine,
   Folder,
   FolderGit2,
   Github,
@@ -56,6 +58,8 @@ export const appIds = [
   "contact",
   "browser",
   "settings",
+  "editor",
+  "taskmanager",
   "calculator",
   "weather",
 ] as const;
@@ -177,7 +181,7 @@ export const apps: Record<AppId, AppMeta> = {
   browser: {
     title: "Web Browser",
     command: "browser",
-    about: "Run live demos inside the desktop",
+    about: "Search and browse the web",
     category: "intel",
     icon: Globe,
     color: "#c2571a",
@@ -193,6 +197,26 @@ export const apps: Record<AppId, AppMeta> = {
     color: "#566074",
     size: { w: 900, h: 640 },
     view: lazy(() => import("@/apps/Settings")),
+  },
+  editor: {
+    title: "Text Editor",
+    command: "mousepad",
+    about: "Write and save text files",
+    category: "system",
+    icon: FilePenLine,
+    color: "#4a7a5c",
+    size: { w: 760, h: 540 },
+    view: lazy(() => import("@/apps/Editor")),
+  },
+  taskmanager: {
+    title: "Task Manager",
+    command: "xfce4-taskmanager",
+    about: "See and close running programs",
+    category: "system",
+    icon: Activity,
+    color: "#8a4b2d",
+    size: { w: 680, h: 480 },
+    view: lazy(() => import("@/apps/TaskManager")),
   },
   calculator: {
     title: "Calculator",

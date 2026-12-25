@@ -1,16 +1,21 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { applyPreset, resetConfig, setConfig, useConfig } from "@/lib/config";
 import {
   complete,
   neofetch,
+  newSession,
   promptPath,
   runShell,
+  type Effect,
   type Line,
+  type Program,
   type ShellContext,
 } from "@/lib/shell";
-import { HOME } from "@/lib/vfs";
+import { trpc } from "@/lib/trpc";
+import { HOME, lookup } from "@/lib/vfs";
 import { useDesktop } from "@/desktop/context";
 import { appIds, apps, isAppId, type AppProps } from "@/desktop/registry";
+import { TerminalProgram } from "./TerminalPrograms";
 
 type Entry =
   | { kind: "output"; lines: Line[] }
@@ -23,6 +28,7 @@ const shellApps = appIds.map(id => ({
 }));
 const suggestions = ["help", "projects", "missions", "preset", "sudo hire-me"];
 const MAX_ENTRIES = 200;
+const MAX_LINES = 3000;
 
 function Prompt({ cwd, ok = true }: { cwd: string; ok?: boolean }) {
   const { prompt } = useConfig();
@@ -98,12 +104,21 @@ function OutputLine({ line }: { line: Line }) {
 
 export default function Terminal({ win, active }: AppProps) {
   const config = useConfig();
-  const { openApp, openUrl, closeWindow, github, startedAt } = useDesktop();
-  const [cwd, setCwd] = useState(HOME);
+  const desktop = useDesktop();
+  const { openApp, openUrl, closeWindow, github, startedAt } = desktop;
+  const utils = trpc.useUtils();
+  const [cwd, setCwd] = useState(() =>
+    win.target && lookup(win.target)?.type === "dir" ? win.target : HOME
+  );
   const [input, setInput] = useState("");
+  const [caret, setCaret] = useState(0);
   const [ok, setOk] = useState(true);
   const [history, setHistory] = useState<string[]>([]);
   const [recall, setRecall] = useState<number | null>(null);
+  const [program, setProgram] = useState<Program | null>(null);
+  const [running, setRunning] = useState<AbortController | null>(null);
+  const [session] = useState(newSession);
+  const pending = useRef<Line[]>([]);
   const field = useRef<HTMLInputElement>(null);
   const screen = useRef<HTMLDivElement>(null);
 
@@ -114,6 +129,9 @@ export default function Terminal({ win, active }: AppProps) {
     totals: github.totals,
     totalsSource: github.source,
     apps: shellApps,
+    processes: desktop.processes,
+    session,
+    fetchPage: url => utils.page.raw.fetch({ url }, { retry: false }),
     now: new Date(),
     uptime: Date.now() - startedAt,
   });
@@ -130,64 +148,141 @@ export default function Terminal({ win, active }: AppProps) {
 
   useEffect(() => {
     if (active) field.current?.focus({ preventScroll: true });
-  }, [active]);
+  }, [active, program]);
   useEffect(() => {
     screen.current?.scrollTo(0, screen.current.scrollHeight);
-  }, [entries]);
-
-  const execute = (text: string) => {
-    const command = text.trim();
-    const nextHistory = command ? [...history, command] : history;
-    const result = runShell(command, { ...context(), history: nextHistory });
-    let shown: Entry[] = [
-      ...entries,
-      { kind: "input", cwd, text, ok },
-      { kind: "output", lines: result.lines },
-    ];
-    for (const effect of result.effects) {
-      switch (effect.type) {
-        case "clear":
-          shown = [];
-          break;
-        case "exit":
-          closeWindow(win.id);
-          break;
-        case "openApp":
-          if (isAppId(effect.app)) {
-            openApp(effect.app, {
-              target: effect.target,
-              fresh: effect.app === "terminal",
-            });
-          }
-          break;
-        case "openUrl":
-          openUrl(effect.url);
-          break;
-        case "config":
-          setConfig(effect.changes);
-          break;
-        case "preset":
-          applyPreset(effect.id);
-          break;
-        case "resetConfig":
-          resetConfig();
-          break;
-      }
+  }, [entries, program]);
+  // The real caret follows the drawn one, except while text is selected.
+  useLayoutEffect(() => {
+    const element = field.current;
+    if (element && element.selectionStart === element.selectionEnd) {
+      element.setSelectionRange(caret, caret);
     }
-    setEntries(shown.slice(-MAX_ENTRIES));
+  }, [input, caret]);
+  // Closing the window stops whatever it was running.
+  useEffect(() => () => running?.abort(), [running]);
+
+  const type = (value: string, at = value.length) => {
+    setInput(value);
+    setCaret(at);
+  };
+  /** Collects lines printed in the same moment into one update. */
+  const print = (lines: Line[]) => {
+    if (!pending.current.length) {
+      queueMicrotask(() => {
+        const added = pending.current;
+        pending.current = [];
+        if (!added.length) return;
+        setEntries(current => {
+          const last = current.at(-1);
+          const before = last?.kind === "output" ? last.lines : [];
+          return [
+            ...(last?.kind === "output" ? current.slice(0, -1) : current),
+            {
+              kind: "output",
+              lines: [...before, ...added].slice(-MAX_LINES),
+            },
+          ];
+        });
+      });
+    }
+    for (const line of lines) pending.current.push(line);
+  };
+  const apply = (effect: Effect) => {
+    switch (effect.type) {
+      case "clear":
+        pending.current = [];
+        setEntries([]);
+        break;
+      case "exit":
+        closeWindow(win.id);
+        break;
+      case "openApp":
+        if (isAppId(effect.app)) {
+          openApp(effect.app, {
+            target: effect.target,
+            fresh: effect.app === "terminal" || effect.app === "editor",
+          });
+        }
+        break;
+      case "openUrl":
+        openUrl(effect.url);
+        break;
+      case "config":
+        setConfig(effect.changes);
+        break;
+      case "preset":
+        applyPreset(effect.id);
+        break;
+      case "resetConfig":
+        resetConfig();
+        break;
+      case "program":
+        setProgram(effect.program);
+        break;
+      case "closeWindow":
+        closeWindow(effect.id, true);
+        break;
+      case "power":
+        desktop.power(effect.action);
+        break;
+    }
+  };
+
+  const execute = async (text: string) => {
+    if (running) return;
+    const command = text.trim().replace(/!!/g, () => history.at(-1) ?? "!!");
+    const nextHistory =
+      command && command !== history.at(-1) ? [...history, command] : history;
+    const controller = new AbortController();
+    setEntries(current => [
+      ...current.slice(-MAX_ENTRIES),
+      { kind: "input", cwd, text: command, ok },
+    ]);
     setHistory(nextHistory);
     setRecall(null);
-    setCwd(result.cwd);
-    setOk(result.ok);
-    setInput("");
+    type("");
+    setRunning(controller);
+    try {
+      const result = await runShell(
+        command,
+        { ...context(), history: nextHistory },
+        { print, effect: apply, signal: controller.signal }
+      );
+      setCwd(result.cwd);
+      setOk(result.ok && !controller.signal.aborted);
+    } catch (error) {
+      print([[{ tone: "bad", text: `zsh: ${(error as Error).message}` }]]);
+      setOk(false);
+    } finally {
+      setRunning(null);
+    }
   };
 
   const onKeyDown = (event: React.KeyboardEvent) => {
-    if (event.key === "Enter") execute(input);
-    else if (event.key === "Tab" && !event.shiftKey && input) {
+    const key = event.key.toLowerCase();
+    if (event.ctrlKey && key === "c") {
+      if (window.getSelection()?.toString()) return;
       event.preventDefault();
-      const result = complete(input, context());
-      setInput(result.line);
+      if (running) {
+        running.abort();
+        print([["^C"]]);
+      } else {
+        setEntries([
+          ...entries,
+          { kind: "input", cwd, text: `${input}^C`, ok },
+        ]);
+        type("");
+      }
+    } else if (running) {
+      if (event.key === "Enter" || event.key === "Tab") event.preventDefault();
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      void execute(input);
+    } else if (event.key === "Tab" && !event.shiftKey && input) {
+      event.preventDefault();
+      const result = complete(input.slice(0, caret), context());
+      type(result.line + input.slice(caret), result.line.length);
       if (result.options.length) {
         setEntries([
           ...entries,
@@ -201,21 +296,35 @@ export default function Terminal({ win, active }: AppProps) {
       const from = recall ?? history.length;
       const to = Math.max(0, from + (event.key === "ArrowUp" ? -1 : 1));
       setRecall(to >= history.length ? null : to);
-      setInput(history[to] ?? "");
-    } else if (event.ctrlKey && event.key.toLowerCase() === "l") {
+      type(history[to] ?? "");
+    } else if (event.ctrlKey && !event.altKey && "adekluw".includes(key)) {
       event.preventDefault();
-      setEntries([]);
-    } else if (
-      event.ctrlKey &&
-      event.key.toLowerCase() === "c" &&
-      !window.getSelection()?.toString()
-    ) {
-      event.preventDefault();
-      setEntries([...entries, { kind: "input", cwd, text: `${input}^C`, ok }]);
-      setInput("");
+      const before = input.slice(0, caret);
+      const after = input.slice(caret);
+      if (key === "a") setCaret(0);
+      else if (key === "e") setCaret(input.length);
+      else if (key === "k") type(before);
+      else if (key === "u") type(after, 0);
+      else if (key === "l") setEntries([]);
+      else if (key === "w") {
+        const kept = before.replace(/\S+\s*$/, "");
+        type(kept + after, kept.length);
+      } else if (!input) closeWindow(win.id);
+      else type(before + after.slice(1), caret);
     }
   };
 
+  if (program) {
+    return (
+      <div className="terminal">
+        <TerminalProgram
+          program={program}
+          renderLine={(line, key) => <OutputLine key={key} line={line} />}
+          onQuit={() => setProgram(null)}
+        />
+      </div>
+    );
+  }
   return (
     <div className="terminal">
       <div
@@ -244,10 +353,11 @@ export default function Terminal({ win, active }: AppProps) {
           )}
         </div>
         <label className="terminal-input">
-          <Prompt cwd={cwd} ok={ok} />
+          {!running && <Prompt cwd={cwd} ok={ok} />}
           <span className="terminal-typed" aria-hidden="true">
-            {input}
-            <i />
+            {input.slice(0, caret)}
+            <i>{input[caret]}</i>
+            {input.slice(caret + 1)}
           </span>
           <input
             ref={field}
@@ -257,27 +367,22 @@ export default function Terminal({ win, active }: AppProps) {
             autoCorrect="off"
             spellCheck={false}
             value={input}
-            onChange={event => setInput(event.target.value)}
+            onChange={event =>
+              type(
+                event.target.value,
+                event.target.selectionStart ?? event.target.value.length
+              )
+            }
             onKeyDown={onKeyDown}
-            onSelect={event => {
-              // The drawn cursor sits at the end, so keep the real one there.
-              const { value } = event.currentTarget;
-              if (
-                event.currentTarget.selectionStart ===
-                event.currentTarget.selectionEnd
-              ) {
-                event.currentTarget.setSelectionRange(
-                  value.length,
-                  value.length
-                );
-              }
-            }}
+            onSelect={event =>
+              setCaret(event.currentTarget.selectionStart ?? 0)
+            }
           />
         </label>
       </div>
       <div className="terminal-hints" aria-label="Suggested commands">
         {suggestions.map(command => (
-          <button key={command} onClick={() => execute(command)}>
+          <button key={command} onClick={() => void execute(command)}>
             {command}
           </button>
         ))}

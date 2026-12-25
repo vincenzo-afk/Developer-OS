@@ -1,26 +1,17 @@
 import { useEffect, useState } from "react";
-import { missions, profile, repos, skills, socials } from "@/data/portfolio";
+import { Power } from "lucide-react";
+import { profile } from "@/data/portfolio";
+import { bootLog } from "@/lib/bootLog";
 import type { Config } from "@/lib/config";
 import { formatClock, useNow } from "./Panel";
 import { BrandMark } from "./ui";
-
-const bootLog = [
-  "Loading Developer OS ...",
-  `Mounted /home/bharani/projects (${repos.length} repositories)`,
-  `Mounted /home/bharani/missions (${missions.length} missions)`,
-  `Loaded ${Object.values(skills).flat().length} toolchain modules`,
-  `Resolved ${socials.length} network endpoints`,
-  "Started Portfolio Shell (read-only)",
-  "Started Window Manager",
-  "Reached target Graphical Interface",
-];
 
 export function BootScreen({ onDone }: { onDone: () => void }) {
   const [shown, setShown] = useState(1);
   useEffect(() => {
     const timer = setTimeout(
       () => (shown < bootLog.length ? setShown(shown + 1) : onDone()),
-      shown < bootLog.length ? 130 : 350
+      shown < bootLog.length ? 90 : 350
     );
     return () => clearTimeout(timer);
   }, [shown, onDone]);
@@ -31,14 +22,9 @@ export function BootScreen({ onDone }: { onDone: () => void }) {
   return (
     <main className="boot" onClick={onDone}>
       <div role="log" aria-label="Boot log">
-        {bootLog.slice(0, shown).map((line, index) => (
+        {bootLog.slice(0, shown).map(line => (
           <p key={line}>
-            {index > 0 && (
-              <>
-                [<b> OK </b>]{" "}
-              </>
-            )}
-            {line}
+            [<b>{"  OK  "}</b>] {line}
           </p>
         ))}
       </div>
@@ -86,6 +72,18 @@ export function LoginScreen({
         </button>
         <small>No password needed</small>
       </form>
+    </main>
+  );
+}
+
+/** A machine that is switched off. Any key or click starts it again. */
+export function PowerOff({ onStart }: { onStart: () => void }) {
+  return (
+    <main className="powered-off">
+      <button autoFocus onClick={onStart}>
+        <Power size={30} aria-hidden="true" />
+        Power on
+      </button>
     </main>
   );
 }
